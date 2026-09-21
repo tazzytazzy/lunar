@@ -47,3 +47,25 @@ test('migrations roll back and re-apply', function () {
         assertDatabaseHas('migrations', ['migration' => $migration]);
     }
 });
+
+test('order finalization stays in the portable flat baseline', function () {
+    $orders = File::get(__DIR__.'/../../../packages/core/database/migrations/2026_01_01_000028_create_orders_table.php');
+    $transactions = File::get(__DIR__.'/../../../packages/core/database/migrations/2026_01_01_000053_create_transactions_table.php');
+
+    expect($orders)
+        ->toContain("dateTime('placed_at', 6)")
+        ->toContain("unsignedBigInteger('placement_transaction_id')")
+        ->toContain('orders_placed_claim_identity_uq')
+        ->toContain('orders_placed_claim_pending_idx')
+        ->toContain('orders_placement_transaction_idx')
+        ->not->toContain('orders_placement_transaction_fk')
+        ->and($transactions)
+        ->toContain("unsignedBigInteger('amount')")
+        ->toContain('txn_finalization_identity_uq')
+        ->toContain('orders_placement_transaction_fk')
+        ->toContain("dropForeign('orders_placement_transaction_fk')")
+        ->toContain("Schema::dropIfExists(\$this->prefix.'transactions')");
+
+    expect(strpos($transactions, "dropForeign('orders_placement_transaction_fk')"))
+        ->toBeLessThan(strpos($transactions, "Schema::dropIfExists(\$this->prefix.'transactions')"));
+});

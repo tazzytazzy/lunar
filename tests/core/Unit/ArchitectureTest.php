@@ -7,6 +7,13 @@ use Lunar\Core\Actions\Collections\SortProductsBySku;
 use Lunar\Core\Actions\Taxes\GetTaxZoneCountry;
 use Lunar\Core\Actions\Taxes\GetTaxZonePostcode;
 use Lunar\Core\Actions\Taxes\GetTaxZoneState;
+use Lunar\Core\Contracts\Actions\Orders\FinalizesOrderCapture;
+use Lunar\Core\Contracts\Actions\Orders\FinalizesOrderPlacement;
+use Lunar\Core\Contracts\OrderPlacedEventDispatcher;
+use Lunar\Core\DataObjects\FinalizeOrderCaptureRequest;
+use Lunar\Core\DataObjects\FinalizeOrderCaptureResult;
+use Lunar\Core\DataObjects\FinalizeOrderPlacementRequest;
+use Lunar\Core\DataObjects\FinalizeOrderPlacementResult;
 use Lunar\Core\Facades\Carriers;
 use Lunar\Core\Facades\Discounts;
 use Lunar\Core\Facades\Payments;
@@ -129,4 +136,53 @@ test('every model carries a public_id except the documented exclusions', functio
             expect($usesPublicId)->toBeTrue("{$class} must use HasPublicId (add the trait, or add the class to the exclusion list in this test).");
         }
     }
+});
+
+test('order finalization exposes the exact public scalar boundaries', function () {
+    $dataObjects = [
+        FinalizeOrderCaptureRequest::class => [
+            'contract_version', 'lunar_order_sid', 'transition_kind', 'caller_finalization_identity',
+            'compatibility_driver', 'compatibility_reference', 'amount_minor', 'currency',
+            'source_state_digest_sha256',
+        ],
+        FinalizeOrderCaptureResult::class => [
+            'lunar_order_sid', 'transition_kind', 'caller_finalization_identity', 'transaction_identity',
+            'transaction_created', 'transaction_replayed', 'payment_status',
+        ],
+        FinalizeOrderPlacementRequest::class => [
+            'contract_version', 'lunar_order_sid', 'transition_kind', 'caller_finalization_identity',
+            'source_state_digest_sha256', 'order_total_minor', 'currency', 'capture',
+            'zero_total_proof_sha256',
+        ],
+        FinalizeOrderPlacementResult::class => [
+            'lunar_order_sid', 'transition_kind', 'caller_finalization_identity', 'placed_at_utc',
+            'transaction_identity', 'transaction_created', 'transaction_replayed',
+            'zero_total_proof_sha256', 'order_placed_claim_identity', 'placement_replayed',
+        ],
+    ];
+
+    foreach ($dataObjects as $class => $fields) {
+        $reflection = new ReflectionClass($class);
+
+        expect($reflection->isFinal())->toBeTrue()
+            ->and($reflection->isReadOnly())->toBeTrue()
+            ->and(array_map(
+                static fn (ReflectionParameter $parameter): string => $parameter->getName(),
+                $reflection->getConstructor()->getParameters(),
+            ))->toBe($fields);
+    }
+
+    foreach ([FinalizesOrderCapture::class, FinalizesOrderPlacement::class] as $contract) {
+        $method = new ReflectionMethod($contract, 'execute');
+
+        expect($method->getParameters())->toHaveCount(1);
+    }
+
+    $dispatcher = new ReflectionMethod(OrderPlacedEventDispatcher::class, 'dispatch');
+
+    expect(array_map(
+        static fn (ReflectionParameter $parameter): string => $parameter->getName(),
+        $dispatcher->getParameters(),
+    ))->toBe(['lunarOrderSid', 'orderPlacedClaimIdentity'])
+        ->and((string) $dispatcher->getReturnType())->toBe('void');
 });

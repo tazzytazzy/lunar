@@ -26,6 +26,7 @@ use Lunar\Core\Cache\DependencyResolver as DependencyResolverImpl;
 use Lunar\Core\Console\Commands\AddonsDiscover;
 use Lunar\Core\Console\Commands\CreateAdmin;
 use Lunar\Core\Console\Commands\Import\AddressData;
+use Lunar\Core\Console\Commands\Orders\DispatchPendingOrderPlacedEvents;
 use Lunar\Core\Console\Commands\Orders\SyncNewCustomerOrders;
 use Lunar\Core\Console\Commands\PruneCarts;
 use Lunar\Core\Console\Commands\ReconcileStock;
@@ -49,6 +50,7 @@ use Lunar\Core\Contracts\FulfilmentStateConfig;
 use Lunar\Core\Contracts\HoldReasonManifest;
 use Lunar\Core\Contracts\ModelManifest;
 use Lunar\Core\Contracts\OrderNotificationManifest;
+use Lunar\Core\Contracts\OrderPlacedEventDispatcher;
 use Lunar\Core\Contracts\OrderReferenceGenerator;
 use Lunar\Core\Contracts\OrderSettings;
 use Lunar\Core\Contracts\PaymentManager;
@@ -145,6 +147,7 @@ use Lunar\Core\Observers\ProductOptionValueObserver;
 use Lunar\Core\Observers\ProductVariantObserver;
 use Lunar\Core\Observers\TransactionObserver;
 use Lunar\Core\Observers\UrlObserver;
+use Lunar\Core\Orders\OrderPlacedEventDispatcher as OrderPlacedEventDispatcherImpl;
 use Lunar\Core\Orders\OrderSettings as OrderSettingsImpl;
 use Lunar\Core\Orders\ReferenceGenerator as OrderReferenceGeneratorImpl;
 use Lunar\Core\Pricing\DefaultPriceCalculator;
@@ -247,6 +250,7 @@ class LunarServiceProvider extends ServiceProvider
                 AddressData::class,
                 CreateAdmin::class,
                 ScoutIndexerCommand::class,
+                DispatchPendingOrderPlacedEvents::class,
                 SyncNewCustomerOrders::class,
                 PruneCarts::class,
                 ReconcileStock::class,
@@ -264,6 +268,12 @@ class LunarServiceProvider extends ServiceProvider
             // the standard `schedule:run` cron for it to work out of the box.
             $this->callAfterResolving(Schedule::class, function (Schedule $schedule) {
                 $schedule->command('lunar:stock:release-expired')->everyMinute()->withoutOverlapping();
+            });
+
+            $this->callAfterResolving(Schedule::class, function (Schedule $schedule) {
+                $schedule->command('lunar:orders:dispatch-pending-placed-events')
+                    ->everyMinute()
+                    ->withoutOverlapping();
             });
         }
 
@@ -481,6 +491,10 @@ class LunarServiceProvider extends ServiceProvider
 
         $this->app->singleton(OrderSettings::class, function ($app) {
             return $app->make(OrderSettingsImpl::class);
+        });
+
+        $this->app->singleton(OrderPlacedEventDispatcher::class, function ($app) {
+            return $app->make(OrderPlacedEventDispatcherImpl::class);
         });
 
         $this->app->singleton(FulfilmentStateConfig::class, function ($app) {

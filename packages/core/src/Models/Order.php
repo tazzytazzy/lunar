@@ -62,6 +62,14 @@ use Spatie\ModelStates\HasStates;
  * @property ?string $compare_currency_code
  * @property float $exchange_rate
  * @property ?Carbon $placed_at
+ * @property ?string $placement_transition_kind
+ * @property ?string $placement_finalization_identity
+ * @property ?string $placement_source_state_digest_sha256
+ * @property ?string $placement_fingerprint_sha256
+ * @property ?int $placement_transaction_id
+ * @property ?string $placement_zero_total_proof_sha256
+ * @property ?string $order_placed_claim_identity
+ * @property ?Carbon $order_placed_claim_dispatched_at
  * @property ?Carbon $closed_at
  * @property ?Carbon $cancelled_at
  * @property ?string $cancel_reason
@@ -89,6 +97,8 @@ class Order extends Base implements HasCurrency
         'tax_breakdown' => TaxBreakdown::class,
         'meta' => AsArrayObject::class,
         'placed_at' => 'datetime',
+        'placement_transaction_id' => 'integer',
+        'order_placed_claim_dispatched_at' => 'datetime',
         'closed_at' => 'datetime',
         'cancelled_at' => 'datetime',
         'sub_total' => 'integer',

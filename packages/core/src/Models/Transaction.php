@@ -28,6 +28,10 @@ use Lunar\Core\Models\Concerns\LogsActivity;
  * @property int $amount
  * @property string $reference
  * @property string $status
+ * @property ?string $finalization_transition_kind
+ * @property ?string $caller_finalization_identity
+ * @property ?string $source_state_digest_sha256
+ * @property ?string $finalization_fingerprint_sha256
  * @property ?string $notes
  * @property string $card_type
  * @property ?string $last_four

@@ -8,7 +8,13 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create($this->prefix.'orders', function (Blueprint $table) {
+        $usesAsciiBinaryCollation = in_array(
+            Schema::getConnection()->getDriverName(),
+            ['mysql', 'mariadb'],
+            true,
+        );
+
+        Schema::create($this->prefix.'orders', function (Blueprint $table) use ($usesAsciiBinaryCollation) {
             $table->bigIncrements('id');
             $table->ulid('public_id')->unique();
             $table->userForeignKey(nullable: true);
@@ -27,7 +33,7 @@ return new class extends Migration
             $table->string('currency_code', 3);
             $table->string('compare_currency_code', 3)->nullable();
             $table->decimal('exchange_rate', 10, 4)->default(1);
-            $table->dateTime('placed_at')->nullable()->index();
+            $table->dateTime('placed_at', 6)->nullable()->index();
             $table->dateTime('closed_at')->nullable()->index();
             $table->dateTime('cancelled_at')->nullable()->index();
             $table->string('cancel_reason')->nullable();
@@ -41,6 +47,35 @@ return new class extends Migration
             // FK to lunar_carts added in a follow-up migration (circular orders <-> carts dependency).
             $table->unsignedBigInteger('cart_id')->nullable()->index();
             $table->string('fingerprint')->nullable()->index();
+
+            $placementTransitionKind = $table->string('placement_transition_kind', 32)->nullable();
+            $placementIdentity = $table->string('placement_finalization_identity', 128)->nullable();
+            $placementSourceDigest = $table->char('placement_source_state_digest_sha256', 64)->nullable();
+            $placementFingerprint = $table->char('placement_fingerprint_sha256', 64)->nullable();
+            $placementZeroTotalProof = $table->char('placement_zero_total_proof_sha256', 64)->nullable();
+            $orderPlacedClaimIdentity = $table->char('order_placed_claim_identity', 64)->nullable();
+
+            if ($usesAsciiBinaryCollation) {
+                foreach ([
+                    $placementTransitionKind,
+                    $placementIdentity,
+                    $placementSourceDigest,
+                    $placementFingerprint,
+                    $placementZeroTotalProof,
+                    $orderPlacedClaimIdentity,
+                ] as $column) {
+                    $column->charset('ascii')->collation('ascii_bin');
+                }
+            }
+
+            $table->unsignedBigInteger('placement_transaction_id')->nullable();
+            $table->timestamp('order_placed_claim_dispatched_at')->nullable();
+            $table->unique('order_placed_claim_identity', 'orders_placed_claim_identity_uq');
+            $table->index(
+                ['order_placed_claim_dispatched_at', 'id'],
+                'orders_placed_claim_pending_idx',
+            );
+            $table->index('placement_transaction_id', 'orders_placement_transaction_idx');
         });
     }
 

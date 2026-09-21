@@ -86,6 +86,8 @@ use Lunar\Core\Actions\Media\UpdateMedia;
 use Lunar\Core\Actions\Orders\CancelOrder;
 use Lunar\Core\Actions\Orders\CaptureOrder;
 use Lunar\Core\Actions\Orders\CloseOrder;
+use Lunar\Core\Actions\Orders\FinalizeOrderCapture;
+use Lunar\Core\Actions\Orders\FinalizeOrderPlacement;
 use Lunar\Core\Actions\Orders\GenerateOrderReference;
 use Lunar\Core\Actions\Orders\NotifyCustomer;
 use Lunar\Core\Actions\Orders\RecomputeOrderStatus;
@@ -196,6 +198,8 @@ class ActionServiceProvider extends ServiceProvider
         Contracts\Orders\CancelsOrder::class => CancelOrder::class,
         Contracts\Orders\CapturesOrder::class => CaptureOrder::class,
         Contracts\Orders\ClosesOrder::class => CloseOrder::class,
+        Contracts\Orders\FinalizesOrderCapture::class => FinalizeOrderCapture::class,
+        Contracts\Orders\FinalizesOrderPlacement::class => FinalizeOrderPlacement::class,
         Contracts\Orders\GeneratesOrderReference::class => GenerateOrderReference::class,
         Contracts\Orders\NotifiesCustomer::class => NotifyCustomer::class,
         Contracts\Orders\RecomputesOrderStatus::class => RecomputeOrderStatus::class,
