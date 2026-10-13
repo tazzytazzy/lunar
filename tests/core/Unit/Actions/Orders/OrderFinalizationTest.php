@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use Lunar\Core\Contracts\Actions\Orders\FinalizesOrderCapture;
 use Lunar\Core\Contracts\Actions\Orders\FinalizesOrderPlacement;
+use Lunar\Core\Contracts\Actions\Orders\FinalizesOrderRefund;
 use Lunar\Core\Contracts\OrderPlacedEventDispatcher;
 use Lunar\Core\DataObjects\FinalizeOrderCaptureRequest;
 use Lunar\Core\DataObjects\FinalizeOrderCaptureResult;
@@ -22,6 +23,26 @@ use Lunar\Tests\Core\TestCase;
 
 uses(TestCase::class);
 uses(DatabaseTruncation::class);
+
+it('keeps original capture placement and claim fingerprint bytes with the refund binding', function () {
+    $sid = '01J00000000000000000000000';
+    $capture = new FinalizeOrderCaptureRequest(
+        OrderFinalizationFingerprint::CONTRACT_VERSION, $sid, 'order_capture',
+        'payment:original', 'truelost_commerce', '01J00000000000000000000001',
+        1000, 'USD', str_repeat('a', 64),
+    );
+    $placement = new FinalizeOrderPlacementRequest(
+        OrderFinalizationFingerprint::CONTRACT_VERSION, $sid, 'order_placement',
+        'checkout:original', str_repeat('b', 64), 1000, 'USD', $capture, null,
+    );
+    // Frozen independent SHA-256 vectors for the original big-endian length frames.
+    expect(OrderFinalizationFingerprint::capture($capture))->toBe('0c5f17057227ae4865314be4aa139be3be01cd53aa859c66937997e5553f7767')
+        ->and(OrderFinalizationFingerprint::placement($placement))->toBe('660c6af0b1d25737473308fa6e315d7631e93506034baf0a9760315e6677676c')
+        ->and(OrderFinalizationFingerprint::orderPlacedClaim($sid, 'order_placement', 'checkout:original'))->toBe('0410ff375a3bc4c85bbc353b5c3153dccaf80ca3aefad7f1670cb78260e17360')
+        ->and(app(FinalizesOrderCapture::class))->toBeInstanceOf(\Lunar\Core\Actions\Orders\FinalizeOrderCapture::class)
+        ->and(app(FinalizesOrderPlacement::class))->toBeInstanceOf(\Lunar\Core\Actions\Orders\FinalizeOrderPlacement::class)
+        ->and(app(FinalizesOrderRefund::class))->toBeInstanceOf(\Lunar\Core\Actions\Orders\FinalizeOrderRefund::class);
+});
 
 beforeEach(function () {
     Language::factory()->create(['default' => true, 'code' => 'en']);
