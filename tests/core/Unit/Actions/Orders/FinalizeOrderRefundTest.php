@@ -3,6 +3,7 @@
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Lunar\Core\Actions\Orders\ResolvePaymentStatus;
 use Lunar\Core\Contracts\Actions\Orders\FinalizesOrderCapture;
@@ -283,6 +284,156 @@ it('P2 canonicalizes valid record permutations and keeps notification intent imm
     expect(app(FinalizesOrderRefund::class)->execute($permuted)->transaction_identity)->toBe($created->transaction_identity);
 });
 
+function nativeRefundReverseProof(array $record): array
+{
+    $reversed = array_reverse($record, ! array_is_list($record));
+    foreach ($reversed as $key => $value) {
+        if (is_array($value)) {
+            $reversed[$key] = nativeRefundReverseProof($value);
+        }
+    }
+
+    return $reversed;
+}
+
+/** Reference framing of explicitly ordered oracle records, without candidate sorting/normalization. */
+function nativeRefundOracleFrame(mixed $value): string
+{
+    if ($value === null) { return 'n0:'; }
+    if (is_bool($value)) { return $value ? 'b1:1' : 'b1:0'; }
+    if (is_int($value)) { return 'i'.strlen((string) $value).':'.$value; }
+    if (is_string($value)) { return 's'.strlen($value).':'.$value; }
+    if (! is_array($value)) { throw new RuntimeException('Invalid reference frame input.'); }
+    $list = array_is_list($value);
+    $body = count($value).':';
+    foreach ($value as $key => $field) {
+        if (! $list) { $body .= nativeRefundOracleFrame($key); }
+        $body .= nativeRefundOracleFrame($field);
+    }
+
+    return ($list ? 'l' : 'r').strlen($body).':'.$body;
+}
+
+it('P2 preserves legal multi-unit multi-slice and multiple non-line permutations against independent canonical oracles', function () {
+    $order = Order::factory()->create(['public_id' => '01J00000000000000000000000', 'total' => 1000, 'currency_code' => 'USD']);
+    $lines = [];
+    foreach (['A' => ['01J00000000000000000000010', 2], 'B' => ['01J00000000000000000000020', 1]] as $label => [$sid, $quantity]) {
+        $lines[$label] = OrderLine::factory()->for($order)->create([
+            'public_id' => $sid, 'quantity' => $quantity, 'sub_total' => 500,
+            'discount_total' => 100, 'tax_total' => 40, 'total' => 440, 'refunded_quantity' => 0,
+        ]);
+    }
+    $shipping = OrderLine::factory()->for($order)->create([
+        'public_id' => '01J00000000000000000000030', 'type' => 'shipping', 'quantity' => 1,
+        'sub_total' => 120, 'discount_total' => 0, 'tax_total' => 0, 'total' => 120, 'refunded_quantity' => 0,
+    ]);
+    $capture = new FinalizeOrderCaptureRequest(
+        'tc-lunar-semantic-v1', $order->public_id, 'order_capture', 'payment:original',
+        'truelost_commerce', '01J00000000000000000000001', 1000, 'USD', str_repeat('a', 64),
+    );
+    $placement = app(FinalizesOrderPlacement::class)->execute(new FinalizeOrderPlacementRequest(
+        'tc-lunar-semantic-v1', $order->public_id, 'order_placement', 'checkout:original',
+        str_repeat('b', 64), 1000, 'USD', $capture, null,
+    ));
+    $fixture = compact('order', 'lines', 'shipping', 'capture', 'placement');
+    $units = [];
+    foreach ([1, 2] as $ordinal) {
+        $units[] = [
+            'unit_key' => 'original:01J00000000000000000000010:'.$ordinal,
+            'original_order_sid' => $order->public_id,
+            'original_order_line_sid' => $lines['A']->public_id,
+            'original_allocation_identity' => $lines['A']->public_id,
+            'ordinal' => $ordinal, 'cardinality' => 2,
+            'economics' => nativeRefundEconomics(250, 20, 20, 10, 200, 20, 220),
+            'slices' => [
+                ['original_allocation_identity' => $lines['A']->public_id, 'offset_start_minor' => 0,
+                    'offset_end_minor' => 100, 'economics' => nativeRefundEconomics(125, 10, 10, 5, 100, 10, 110)],
+                ['original_allocation_identity' => $lines['A']->public_id, 'offset_start_minor' => 100,
+                    'offset_end_minor' => 200, 'economics' => nativeRefundEconomics(125, 10, 10, 5, 100, 10, 110)],
+            ],
+        ];
+    }
+    // These records are explicitly in canonical type/SID/unit-key/offset order.
+    $canonicalLines = [
+        ['original_order_line_sid' => $lines['A']->public_id, 'original_allocation_identity' => $lines['A']->public_id,
+            'quantity' => 2, 'economics' => nativeRefundEconomics(500, 40, 40, 20, 400, 40, 440),
+            'new_unit_delta' => 2, 'units' => $units],
+        nativeRefundLine($fixture, 'B'),
+    ];
+    $canonicalNonLines = [];
+    foreach (['packaging_fee' => '01J00000000000000000000031', 'shipping' => $shipping->public_id] as $type => $allocationSid) {
+        $canonicalNonLines[] = [
+            'type' => $type, 'original_allocation_identity' => $allocationSid,
+            'original_order_sid' => $order->public_id, 'original_order_line_sid' => $shipping->public_id,
+            'service_period_identity' => null, 'original_amount_minor' => 60,
+            'offset_start_minor' => 0, 'offset_end_minor' => 60, 'amount_minor' => 60,
+        ];
+    }
+    $proof = ['lines' => $canonicalLines, 'non_line_amounts' => $canonicalNonLines];
+    $allocationOracle = 'a74bf69e61aab6a49f731b72c06a027328787fadade5346425f6eafc878f9be9';
+    expect(hash('sha256', nativeRefundOracleFrame('lunar_order_refund_allocation_v1').nativeRefundOracleFrame($proof)))->toBe($allocationOracle);
+    $expected = [
+        'contract_version' => 'tc-lunar-semantic-v1', 'lunar_order_sid' => $order->public_id,
+        'transition_kind' => 'order_refund', 'caller_finalization_identity' => 'operation:refund',
+        'capture_transaction_identity' => '01J00000000000000000000002',
+        'original_capture' => [
+            'contract_version' => 'tc-lunar-semantic-v1', 'lunar_order_sid' => $order->public_id,
+            'transition_kind' => 'order_capture', 'caller_finalization_identity' => 'payment:original',
+            'compatibility_driver' => 'truelost_commerce', 'compatibility_reference' => '01J00000000000000000000001',
+            'amount_minor' => 1000, 'currency' => 'USD', 'source_state_digest_sha256' => str_repeat('a', 64),
+        ],
+        'compatibility_driver' => 'truelost_commerce', 'compatibility_reference' => '01J00000000000000000000001',
+        'amount_minor' => 1000, 'currency' => 'USD', 'source_state_digest_sha256' => str_repeat('c', 64),
+        'allocation_digest_sha256' => $allocationOracle,
+        'lines' => $canonicalLines, 'non_line_amounts' => $canonicalNonLines, 'notify' => false,
+    ];
+    // Frozen Python-derived full vector validates this test-local encoder. The
+    // real request then binds the unchanged SID returned by the real placement.
+    expect(hash('sha256', nativeRefundOracleFrame('lunar_order_refund_finalization_v1').nativeRefundOracleFrame($expected)))
+        ->toBe('d400f55296e1a0aefde0abfb194fbd9e86b3c828e067522904fd02318e4fd890');
+    $expected['capture_transaction_identity'] = $placement->transaction_identity;
+    $fingerprintOracle = hash('sha256', nativeRefundOracleFrame('lunar_order_refund_finalization_v1').nativeRefundOracleFrame($expected));
+    $claimOracle = hash('sha256', nativeRefundOracleFrame('lunar_order_refunded_event_v1').nativeRefundOracleFrame($expected));
+    $request = nativeRefundRequest($fixture, $canonicalLines, $canonicalNonLines);
+    $permutedProof = nativeRefundReverseProof($proof);
+    $permuted = nativeRefundRequest($fixture, $permutedProof['lines'], $permutedProof['non_line_amounts']);
+    expect($permutedProof['lines'][1]['units'][0]['ordinal'])->toBe(2)
+        ->and($permutedProof['lines'][1]['units'][0]['slices'][0]['offset_start_minor'])->toBe(100)
+        ->and($permutedProof['non_line_amounts'][0]['type'])->toBe('shipping')
+        ->and(array_keys($permutedProof['lines'][1]))->toBe(array_reverse(array_keys($canonicalLines[0])))
+        ->and(Fingerprint::refundAllocation($permutedProof['lines'], $permutedProof['non_line_amounts']))->toBe($allocationOracle)
+        ->and(Fingerprint::refund($request))->toBe($fingerprintOracle)
+        ->and(Fingerprint::refund($permuted))->toBe($fingerprintOracle)
+        ->and(Fingerprint::orderRefundedClaim($permuted))->toBe($claimOracle);
+    $created = app(FinalizesOrderRefund::class)->execute($request);
+    $transaction = Transaction::where('public_id', $created->transaction_identity)->firstOrFail();
+    $receipt = $transaction->meta['order_refund_finalization'];
+    expect($created->payment_status)->toBe('refunded')
+        ->and($receipt['request'])->toBe($expected)->and($receipt['fingerprint'])->toBe($fingerprintOracle)
+        ->and($receipt['claim']['identity'])->toBe($claimOracle)->and($receipt['claim']['acknowledged_at'])->not->toBeNull()
+        ->and($receipt['request']['lines'][0]['units'])->toHaveCount(2)
+        ->and($receipt['request']['lines'][0]['units'][0]['slices'])->toHaveCount(2)
+        ->and($receipt['request']['lines'][0]['units'][1]['slices'])->toHaveCount(2)
+        ->and($receipt['request']['non_line_amounts'])->toHaveCount(2)
+        ->and($lines['A']->fresh()->refunded_quantity)->toBe(2)
+        ->and($lines['B']->fresh()->refunded_quantity)->toBe(1)
+        ->and($shipping->fresh()->refunded_quantity)->toBe(0)
+        ->and($transaction->refundLines()->where('order_line_id', $lines['A']->id)->firstOrFail()->quantity)->toBe(2)
+        ->and($transaction->refundLines()->where('order_line_id', $lines['A']->id)->firstOrFail()->amount)->toBe(440)
+        ->and($transaction->refundLines()->where('order_line_id', $lines['B']->id)->firstOrFail()->quantity)->toBe(1)
+        ->and($transaction->refundLines()->where('order_line_id', $lines['B']->id)->firstOrFail()->amount)->toBe(440)
+        ->and($transaction->refundLines()->count())->toBe(2);
+    $beforeReplay = nativeRefundSnapshot($fixture);
+    $replayed = app(FinalizesOrderRefund::class)->execute($permuted);
+    expect($replayed->transaction_identity)->toBe($created->transaction_identity)
+        ->and($replayed->transaction_created)->toBeFalse()->and($replayed->transaction_replayed)->toBeTrue()
+        ->and($replayed->order_refunded_claim_identity)->toBe($claimOracle)
+        ->and($replayed->order_refunded_claim_pending)->toBeFalse()
+        ->and($transaction->fresh()->meta['order_refund_finalization'])->toBe($receipt)
+        ->and(nativeRefundSnapshot($fixture))->toBe($beforeReplay);
+    Event::assertDispatchedTimes(OrderRefunded::class, 1);
+});
+
 it('P2 freezes refund typed framing domains null coordinates and capture authority', function () {
     $sid = '01J00000000000000000000000';
     $capture = new FinalizeOrderCaptureRequest(
@@ -512,46 +663,180 @@ it('P6 rolls back when the real status resolver fails after observing complete p
     Event::assertNotDispatched(OrderRefunded::class);
 });
 
-it('P7 repairs a committed pending claim after listener failure without repeating projection', function () {
+function nativeRefundIndependentObserver(): \Illuminate\Database\Connection
+{
+    $owning = (new Order)->getConnection();
+    if (! in_array($owning->getDriverName(), ['mysql', 'mariadb'], true)
+        || ! method_exists(DB::getFacadeRoot(), 'build')) {
+        throw new RuntimeException('P7 independent committed observer requires separately admitted MariaDB and DatabaseManager::build; no alternate runner or skipped proof.');
+    }
+    if ($owning->transactionLevel() !== 0) {
+        throw new RuntimeException('P7 original fixture must be committed before opening the independent observer.');
+    }
+    $configuration = $owning->getConfig();
+    // A distinct name is essential: build() must not replace the owning session.
+    $configuration['name'] = 'native_refund_observer_'.strtolower((string) Str::ulid());
+    $observer = DB::build($configuration);
+    $observer->useWriteConnectionWhenReading();
+    try {
+        expect($observer)->not->toBe($owning)
+            ->and((int) $observer->selectOne('SELECT CONNECTION_ID() AS id', [], false)->id)
+            ->not->toBe((int) $owning->selectOne('SELECT CONNECTION_ID() AS id', [], false)->id);
+    } catch (Throwable $failure) {
+        DB::purge($observer->getName());
+        throw $failure;
+    }
+
+    return $observer;
+}
+
+function nativeRefundObserveCommittedProjection(
+    \Illuminate\Database\Connection $observer,
+    OrderRefunded $event,
+    array $fixture,
+    FinalizeOrderRefundRequest $request,
+    array $before,
+): array {
+    $owning = $event->order->getConnection();
+    $ownerSession = (int) $owning->selectOne('SELECT CONNECTION_ID() AS id', [], false)->id;
+    $observerSession = (int) $observer->selectOne('SELECT CONNECTION_ID() AS id', [], false)->id;
+    expect($observerSession)->not->toBe($ownerSession)
+        ->and($observer)->not->toBe($owning)
+        ->and($event->order)->not->toBe($fixture['order'])
+        ->and($event->notify)->toBe($request->notify)
+        ->and($event->order->public_id)->toBe($request->lunar_order_sid);
+
+    // Plain reads in a new independent transaction cannot see the owning
+    // session's uncommitted projection. The claim transaction may have depth 1.
+    $snapshot = $observer->transaction(function () use ($observer, $fixture) {
+        $orderId = $fixture['order']->getKey();
+        $lines = $observer->table((new OrderLine)->getTable())->where('order_id', $orderId)->orderBy('id')->get()->map(fn ($row) => (array) $row)->all();
+
+        return [
+            'order' => (array) $observer->table((new Order)->getTable())->where('id', $orderId)->first(),
+            'transactions' => $observer->table((new Transaction)->getTable())->where('order_id', $orderId)->orderBy('id')->get()->map(fn ($row) => (array) $row)->all(),
+            'lines' => $lines,
+            'refund_lines' => $observer->table((new RefundLine)->getTable())->whereIn('order_line_id', array_column($lines, 'id'))->orderBy('id')->get()->map(fn ($row) => (array) $row)->all(),
+        ];
+    });
+    $refunds = array_values(array_filter($snapshot['transactions'], fn ($row) => $row['type'] === 'refund'));
+    $captures = array_values(array_filter($snapshot['transactions'], fn ($row) => $row['type'] === 'capture'));
+    expect($refunds)->toHaveCount(1)->and($captures)->toBe($before['transactions']);
+    $refund = $refunds[0];
+    expect((int) $refund['order_id'])->toBe($fixture['order']->id)
+        ->and((int) $refund['parent_transaction_id'])->toBe((int) $captures[0]['id'])
+        ->and((bool) $refund['success'])->toBeTrue()->and($refund['status'])->toBe('succeeded')
+        ->and((int) $refund['amount'])->toBe(440)
+        ->and($refund['driver'])->toBe($request->compatibility_driver)
+        ->and($refund['reference'])->toBe($request->compatibility_reference)
+        ->and($refund['finalization_transition_kind'])->toBe($request->transition_kind)
+        ->and($refund['caller_finalization_identity'])->toBe($request->caller_finalization_identity)
+        ->and($refund['source_state_digest_sha256'])->toBe($request->source_state_digest_sha256)
+        ->and($refund['finalization_fingerprint_sha256'])->toBe(Fingerprint::refund($request));
+    $meta = json_decode($refund['meta'], true, flags: JSON_THROW_ON_ERROR);
+    $receipt = $meta['order_refund_finalization'];
+    expect($receipt)->toBe([
+        'version' => Fingerprint::REFUND_RECEIPT_VERSION,
+        'request' => Fingerprint::refundRequest($request), 'fingerprint' => Fingerprint::refund($request),
+        'claim' => ['identity' => Fingerprint::orderRefundedClaim($request), 'acknowledged_at' => null],
+    ])->and($receipt['request']['notify'])->toBe($event->notify);
+    $expectedOrder = $before['order'];
+    $expectedOrder['payment_status'] = \Lunar\Core\States\Order\Payment\PartiallyRefunded::$name;
+    $actualOrder = $snapshot['order'];
+    unset($expectedOrder['updated_at'], $actualOrder['updated_at']);
+    expect($actualOrder)->toBe($expectedOrder);
+    $expectedLines = $before['lines'];
+    $actualLines = $snapshot['lines'];
+    foreach ($expectedLines as $index => &$line) {
+        $line['refunded_quantity'] = $line['public_id'] === $fixture['lines']['A']->public_id ? 1 : 0;
+        $actualLines[$index]['refunded_quantity'] = (int) $actualLines[$index]['refunded_quantity'];
+        unset($line['updated_at'], $actualLines[$index]['updated_at']);
+    }
+    unset($line);
+    expect($actualLines)->toBe($expectedLines)->and($snapshot['refund_lines'])->toHaveCount(1);
+    $allocation = $snapshot['refund_lines'][0];
+    expect((int) $allocation['transaction_id'])->toBe((int) $refund['id'])
+        ->and((int) $allocation['order_line_id'])->toBe($fixture['lines']['A']->id)
+        ->and((int) $allocation['quantity'])->toBe(1)->and((int) $allocation['amount'])->toBe(440);
+
+    return [
+        'owner_session' => $ownerSession, 'observer_session' => $observerSession,
+        'claim_transaction_depth' => $owning->transactionLevel(), 'snapshot' => $snapshot,
+        'transaction_sid' => $refund['public_id'], 'claim_identity' => $receipt['claim']['identity'],
+    ];
+}
+
+it('P7 independently observes committed pending claim repair without repeated projection', function () {
     $fixture = nativeRefundFixture();
     Event::swap($this->refundRealEvents);
     $request = nativeRefundRequest($fixture, [nativeRefundLine($fixture)]);
-    $calls = 0;
+    $observer = nativeRefundIndependentObserver();
+    $before = nativeRefundSnapshot($fixture);
+    $observations = [];
     $throw = true;
-    Event::listen(OrderRefunded::class, function (OrderRefunded $event) use (&$calls, &$throw, $fixture) {
-        $calls++;
-        expect($event->order)->not->toBe($fixture['order'])
-            ->and($event->notify)->toBeFalse()->and($event->order->refunds()->count())->toBe(1)
-            ->and($event->order->lines()->where('refunded_quantity', 1)->count())->toBe(1);
+    Event::listen(OrderRefunded::class, function (OrderRefunded $event) use (&$observations, &$throw, $observer, $fixture, $request, $before) {
+        $observations[] = nativeRefundObserveCommittedProjection($observer, $event, $fixture, $request, $before);
         if ($throw) { throw new RuntimeException('listener-fault'); }
     });
-    expect(fn () => app(FinalizesOrderRefund::class)->execute($request))->toThrow(RuntimeException::class, 'listener-fault');
-    $transaction = $fixture['order']->refunds()->firstOrFail();
-    $receipt = $transaction->meta['order_refund_finalization'];
-    expect($receipt['claim']['acknowledged_at'])->toBeNull()->and($fixture['lines']['A']->fresh()->refunded_quantity)->toBe(1);
-    $throw = false;
-    $replay = app(FinalizesOrderRefund::class)->execute($request);
-    expect($replay->transaction_replayed)->toBeTrue()->and($replay->transaction_identity)->toBe($transaction->public_id)
-        ->and($transaction->fresh()->meta['order_refund_finalization']['request'])->toBe($receipt['request'])
-        ->and($transaction->fresh()->meta['order_refund_finalization']['claim']['identity'])->toBe($receipt['claim']['identity'])
-        ->and($transaction->fresh()->meta['order_refund_finalization']['claim']['acknowledged_at'])->not->toBeNull();
-    $before = nativeRefundSnapshot($fixture);
-    app(FinalizesOrderRefund::class)->execute($request);
-    expect($calls)->toBe(2)->and(nativeRefundSnapshot($fixture))->toBe($before);
-    Event::forget(OrderRefunded::class);
+    try {
+        expect(fn () => app(FinalizesOrderRefund::class)->execute($request))->toThrow(RuntimeException::class, 'listener-fault');
+        $transaction = $fixture['order']->refunds()->firstOrFail();
+        $receipt = $transaction->meta['order_refund_finalization'];
+        expect($receipt['claim']['acknowledged_at'])->toBeNull()->and($fixture['lines']['A']->fresh()->refunded_quantity)->toBe(1);
+        $throw = false;
+        $replay = app(FinalizesOrderRefund::class)->execute($request);
+        expect($replay->transaction_replayed)->toBeTrue()->and($replay->transaction_identity)->toBe($transaction->public_id)
+            ->and($transaction->fresh()->meta['order_refund_finalization']['request'])->toBe($receipt['request'])
+            ->and($transaction->fresh()->meta['order_refund_finalization']['claim']['identity'])->toBe($receipt['claim']['identity'])
+            ->and($transaction->fresh()->meta['order_refund_finalization']['claim']['acknowledged_at'])->not->toBeNull();
+        $before = nativeRefundSnapshot($fixture);
+        app(FinalizesOrderRefund::class)->execute($request);
+        expect($observations)->toHaveCount(2)
+            ->and($observations[0]['transaction_sid'])->toBe($transaction->public_id)
+            ->and($observations[1]['snapshot'])->toBe($observations[0]['snapshot'])
+            ->and($observations[1]['claim_identity'])->toBe($observations[0]['claim_identity'])
+            ->and(nativeRefundSnapshot($fixture))->toBe($before);
+    } finally {
+        Event::forget(OrderRefunded::class);
+        DB::purge($observer->getName());
+    }
 });
 
-it('P7 delivers only after the owning outer commit and forwards immutable notify', function () {
+it('P7 independently sees complete committed projection only after owning commit and never after rollback', function () {
     $fixture = nativeRefundFixture();
     $connection = $fixture['order']->getConnection();
     $request = nativeRefundRequest($fixture, [nativeRefundLine($fixture)], [], ['notify' => true]);
-    $connection->transaction(function () use ($request) {
-        app(FinalizesOrderRefund::class)->execute($request);
-        Event::assertNotDispatched(OrderRefunded::class);
+    $observer = nativeRefundIndependentObserver();
+    $before = nativeRefundSnapshot($fixture);
+    $observations = [];
+    Event::swap($this->refundRealEvents);
+    Notification::fake();
+    Event::listen(OrderRefunded::class, function (OrderRefunded $event) use ($observer, $fixture, $request, $before, &$observations) {
+        $observations[] = nativeRefundObserveCommittedProjection($observer, $event, $fixture, $request, $before);
     });
-    Event::assertDispatched(OrderRefunded::class, fn ($event) => $event->notify === true && $event->order->refunds()->count() === 1);
-    app(FinalizesOrderRefund::class)->execute($request);
-    Event::assertDispatchedTimes(OrderRefunded::class, 1);
+    try {
+        expect(fn () => $connection->transaction(function () use ($request, &$observations, $connection) {
+            app(FinalizesOrderRefund::class)->execute($request);
+            expect($observations)->toBe([])->and($connection->transactionLevel())->toBe(1);
+            throw new RuntimeException('outer-observer-rollback');
+        }))->toThrow(RuntimeException::class, 'outer-observer-rollback');
+        expect($observations)->toBe([])->and(nativeRefundSnapshot($fixture))->toBe($before);
+        $created = $connection->transaction(function () use ($request, &$observations, $connection) {
+            $result = app(FinalizesOrderRefund::class)->execute($request);
+            expect($observations)->toBe([])->and($connection->transactionLevel())->toBe(1);
+
+            return $result;
+        });
+        expect($observations)->toHaveCount(1)
+            ->and($observations[0]['transaction_sid'])->toBe($created->transaction_identity)
+            ->and($observations[0]['claim_identity'])->toBe($created->order_refunded_claim_identity);
+        $after = nativeRefundSnapshot($fixture);
+        app(FinalizesOrderRefund::class)->execute($request);
+        expect($observations)->toHaveCount(1)->and(nativeRefundSnapshot($fixture))->toBe($after);
+    } finally {
+        Event::forget(OrderRefunded::class);
+        DB::purge($observer->getName());
+    }
 });
 
 it('P8 preserves caller-authorized refunds on a previously closed or cancelled placed Order', function (string $field) {
