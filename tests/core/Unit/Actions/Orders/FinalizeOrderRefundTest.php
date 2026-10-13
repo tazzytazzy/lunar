@@ -151,7 +151,7 @@ it('P1 projects mixed exact economics and non-line remainder without provider di
     $transaction = Transaction::where('public_id', $first->transaction_identity)->firstOrFail();
 
     expect($first->transaction_created)->toBeTrue()->and($first->transaction_replayed)->toBeFalse()
-        ->and($first->payment_status)->toBe('partially_refunded')
+        ->and($first->payment_status)->toBe(\Lunar\Core\States\Order\Payment\PartiallyRefunded::$name)
         ->and((bool) $transaction->success)->toBeTrue()->and($transaction->type)->toBe('refund')
         ->and($transaction->status)->toBe('succeeded')->and($transaction->amount)->toBe(500)
         ->and($transaction->parent_transaction_id)->toBe($fixture['order']->captures()->first()->id)
@@ -634,7 +634,7 @@ it('P6 rolls back complete projection and eligibility through the owning outer t
         app(FinalizesOrderRefund::class)->execute($request);
         expect($connection->transactionLevel())->toBe(1)
             ->and($fixture['order']->refunds()->count())->toBe(1)
-            ->and((string) $fixture['order']->fresh()->payment_status)->toBe('partially_refunded');
+            ->and((string) $fixture['order']->fresh()->payment_status)->toBe(\Lunar\Core\States\Order\Payment\PartiallyRefunded::$name);
         Event::assertNotDispatched(OrderRefunded::class);
         throw new RuntimeException('outer-after-status-and-claim');
     }))->toThrow(RuntimeException::class, 'outer-after-status-and-claim')
