@@ -8,6 +8,7 @@ use Lunar\Core\Contracts\CarrierManifest;
 use Lunar\Core\Exceptions\FulfilmentException;
 use Lunar\Core\Facades\DB;
 use Lunar\Core\Models\Fulfilment;
+use Lunar\Core\Models\ProductVariant;
 
 /**
  * Mark a fulfilment shipped: advance it to its method's `fulfilledState()`,
@@ -44,7 +45,13 @@ class ShipFulfilment implements ShipsFulfilment
             ]));
         }
 
-        return DB::transaction(function () use ($fulfilment, $tracking, $notify) {
+        $stockVariantIds = $this->stockVariantIds($fulfilment);
+
+        return DB::transaction(function () use ($fulfilment, $tracking, $notify, $stockVariantIds) {
+            foreach ($stockVariantIds as $variantId) {
+                ProductVariant::query()->whereKey($variantId)->lockForUpdate()->first();
+            }
+
             // Validate tracking first so a bad number aborts before the
             // transition; the surrounding transaction rolls it all back.
             $entries = $this->normaliseTracking($tracking);
@@ -57,6 +64,56 @@ class ShipFulfilment implements ShipsFulfilment
 
             return $fulfilment->refresh();
         });
+    }
+
+    /**
+     * Discover consumed identities without populating the caller's relation cache.
+     *
+     * @return array<int, int|string>
+     */
+    protected function stockVariantIds(Fulfilment $fulfilment): array
+    {
+        $variantIds = [];
+        $lines = $fulfilment->relationLoaded('lines')
+            ? $fulfilment->getRelation('lines')
+            : $fulfilment->lines()->with('orderLine.purchasable')->get();
+
+        foreach ($lines ?? [] as $line) {
+            $orderLine = $line->relationLoaded('orderLine')
+                ? $line->getRelation('orderLine')
+                : $line->orderLine()->with('purchasable')->first();
+
+            if ($orderLine === null) {
+                continue;
+            }
+
+            $variant = $orderLine->relationLoaded('purchasable')
+                ? $orderLine->getRelation('purchasable')
+                : $orderLine->purchasable()->getResults();
+
+            if ($variant instanceof ProductVariant && $variant->getKey() !== null) {
+                $variantIds[] = $variant->getKey();
+            }
+        }
+
+        $order = $fulfilment->relationLoaded('order')
+            ? $fulfilment->getRelation('order')
+            : $fulfilment->order()->first();
+
+        if ($order !== null) {
+            foreach ($order->lines()->where('requires_fulfilment', true)->with('purchasable')->get() as $line) {
+                $variant = $line->purchasable;
+
+                if ($variant instanceof ProductVariant && $variant->getKey() !== null) {
+                    $variantIds[] = $variant->getKey();
+                }
+            }
+        }
+
+        $variantIds = array_values(array_unique($variantIds, SORT_STRING));
+        sort($variantIds, SORT_STRING);
+
+        return $variantIds;
     }
 
     /**
