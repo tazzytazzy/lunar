@@ -110,8 +110,8 @@ it('denies legacy and provider-free collection from a stale writeoff order befor
         94, $order->currency_code, null, null, 94, str_repeat('b', 64),
     );
     app(FinalizesOrderPlacement::class)->execute($request);
-    // Even an erroneously appended intent cannot reopen collection from an old model.
-    $intent = Transaction::factory()->for($order)->create([
+    // Bypass recomputation only to exercise collection fences against a deliberately corrupted ledger.
+    $intent = Transaction::factory()->for($order)->createQuietly([
         'type' => 'intent', 'success' => true, 'driver' => 'forbidden', 'amount' => 94,
     ]);
     Payments::shouldReceive('driver')->never();
