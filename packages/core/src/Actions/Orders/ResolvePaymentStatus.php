@@ -11,6 +11,7 @@ use Lunar\Core\States\Order\Payment\PartiallyRefunded;
 use Lunar\Core\States\Order\Payment\Pending;
 use Lunar\Core\States\Order\Payment\Refunded;
 use Lunar\Core\States\Order\Payment\Voided;
+use Lunar\Core\Support\OrderFinalizationFingerprint;
 
 /**
  * Roll the transaction ledger up into a Shopify-style `financial_status`.
@@ -24,6 +25,13 @@ class ResolvePaymentStatus implements ResolvesPaymentStatus
 {
     public function execute(Order $order): string
     {
+        $current = $order->exists ? $order->newModelQuery()->findOrFail($order->getKey()) : $order;
+        if (OrderFinalizationFingerprint::hasPlacementWriteoff($current)) {
+            OrderFinalizationFingerprint::assertPlacementWriteoff($current);
+
+            return Paid::class;
+        }
+
         /** @var Order $order */
         $captured = (int) $order->captures()->whereSuccess(true)->sum('amount');
         $refunded = (int) $order->refunds()->whereSuccess(true)->sum('amount');

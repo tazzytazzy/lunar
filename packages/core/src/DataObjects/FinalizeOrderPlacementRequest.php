@@ -14,5 +14,7 @@ final readonly class FinalizeOrderPlacementRequest
         public string $currency,
         public ?FinalizeOrderCaptureRequest $capture,
         public ?string $zero_total_proof_sha256,
+        public ?int $approved_writeoff_amount_minor = null,
+        public ?string $approved_writeoff_proof_sha256 = null,
     ) {}
 }

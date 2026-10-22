@@ -6,6 +6,7 @@ use Lunar\Core\DataObjects\FinalizeOrderCaptureRequest;
 use Lunar\Core\DataObjects\FinalizeOrderPlacementRequest;
 use Lunar\Core\DataObjects\FinalizeOrderRefundRequest;
 use Lunar\Core\Exceptions\OrderActionException;
+use Lunar\Core\Models\Order;
 
 final class OrderFinalizationFingerprint
 {
@@ -383,6 +384,14 @@ final class OrderFinalizationFingerprint
                 $request->capture->source_state_digest_sha256,
             ];
 
+        if ($request->approved_writeoff_amount_minor !== null || $request->approved_writeoff_proof_sha256 !== null) {
+            $compatibilityFields = [
+                'approved_writeoff',
+                (string) $request->approved_writeoff_amount_minor,
+                $request->approved_writeoff_proof_sha256,
+            ];
+        }
+
         return self::hash([
             'lunar_order_placement_finalization_v1',
             $request->lunar_order_sid,
@@ -393,6 +402,45 @@ final class OrderFinalizationFingerprint
             $request->source_state_digest_sha256,
             ...$compatibilityFields,
         ]);
+    }
+
+    public static function hasPlacementWriteoff(Order $order): bool
+    {
+        return $order->getRawOriginal('placement_writeoff_amount_minor') !== null
+            || $order->getRawOriginal('placement_writeoff_proof_sha256') !== null
+            || ($order->placement_finalization_identity !== null
+                && $order->placement_transaction_id === null
+                && self::nonNegativeInteger($order->getRawOriginal('total'), 'The order total') > 0);
+    }
+
+    /** Validates native binding only; TC owns approval and provider-confirmation authority. */
+    public static function assertPlacementWriteoff(Order $order): void
+    {
+        $amount = self::nonNegativeInteger($order->getRawOriginal('placement_writeoff_amount_minor'), 'The placement writeoff amount');
+        $total = self::nonNegativeInteger($order->getRawOriginal('total'), 'The order total');
+        self::assertCommonRequest(
+            self::CONTRACT_VERSION, (string) $order->public_id,
+            (string) $order->placement_transition_kind, self::PLACEMENT_TRANSITION,
+            (string) $order->placement_finalization_identity, (string) $order->currency_code,
+            (string) $order->placement_source_state_digest_sha256,
+        );
+        self::assertSha256($order->placement_writeoff_proof_sha256, 'The placement writeoff proof');
+
+        $request = new FinalizeOrderPlacementRequest(
+            self::CONTRACT_VERSION, $order->public_id, $order->placement_transition_kind,
+            $order->placement_finalization_identity, $order->placement_source_state_digest_sha256,
+            $total, $order->currency_code, null, null, $amount, $order->placement_writeoff_proof_sha256,
+        );
+
+        if ($amount <= 0 || $amount !== $total || ! $order->isPlaced()
+            || $order->placement_transaction_id !== null || $order->placement_zero_total_proof_sha256 !== null
+            || ! self::equals((string) $order->placement_fingerprint_sha256, self::placement($request))
+            || ! self::equals((string) $order->order_placed_claim_identity, self::orderPlacedClaim(
+                $order->public_id, $order->placement_transition_kind, $order->placement_finalization_identity,
+            ))
+            || $order->transactions()->whereSuccess(true)->whereIn('type', ['intent', 'capture', 'refund'])->exists()) {
+            throw new OrderActionException('The stored approved-writeoff placement provenance is invalid.');
+        }
     }
 
     public static function orderPlacedClaim(

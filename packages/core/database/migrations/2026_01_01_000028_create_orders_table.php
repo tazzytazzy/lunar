@@ -53,6 +53,8 @@ return new class extends Migration
             $placementSourceDigest = $table->char('placement_source_state_digest_sha256', 64)->nullable();
             $placementFingerprint = $table->char('placement_fingerprint_sha256', 64)->nullable();
             $placementZeroTotalProof = $table->char('placement_zero_total_proof_sha256', 64)->nullable();
+            $placementWriteoffProof = $table->char('placement_writeoff_proof_sha256', 64)->nullable();
+            $table->unsignedBigInteger('placement_writeoff_amount_minor')->nullable();
             $orderPlacedClaimIdentity = $table->char('order_placed_claim_identity', 64)->nullable();
 
             if ($usesAsciiBinaryCollation) {
@@ -62,6 +64,7 @@ return new class extends Migration
                     $placementSourceDigest,
                     $placementFingerprint,
                     $placementZeroTotalProof,
+                    $placementWriteoffProof,
                     $orderPlacedClaimIdentity,
                 ] as $column) {
                     $column->charset('ascii')->collation('ascii_bin');

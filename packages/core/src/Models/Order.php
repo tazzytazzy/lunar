@@ -67,6 +67,8 @@ use Spatie\ModelStates\HasStates;
  * @property ?string $placement_source_state_digest_sha256
  * @property ?string $placement_fingerprint_sha256
  * @property ?int $placement_transaction_id
+ * @property ?int $placement_writeoff_amount_minor
+ * @property ?string $placement_writeoff_proof_sha256
  * @property ?string $placement_zero_total_proof_sha256
  * @property ?string $order_placed_claim_identity
  * @property ?Carbon $order_placed_claim_dispatched_at
@@ -98,6 +100,7 @@ class Order extends Base implements HasCurrency
         'meta' => AsArrayObject::class,
         'placed_at' => 'datetime',
         'placement_transaction_id' => 'integer',
+        'placement_writeoff_amount_minor' => 'integer',
         'order_placed_claim_dispatched_at' => 'datetime',
         'closed_at' => 'datetime',
         'cancelled_at' => 'datetime',

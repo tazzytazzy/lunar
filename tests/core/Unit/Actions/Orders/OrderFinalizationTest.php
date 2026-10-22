@@ -4,9 +4,14 @@ use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
+use Lunar\Core\Actions\Orders\FinalizeOrderCapture;
+use Lunar\Core\Actions\Orders\FinalizeOrderPlacement;
+use Lunar\Core\Actions\Orders\FinalizeOrderRefund;
+use Lunar\Core\Actions\Orders\RefundOrder;
 use Lunar\Core\Contracts\Actions\Orders\FinalizesOrderCapture;
 use Lunar\Core\Contracts\Actions\Orders\FinalizesOrderPlacement;
 use Lunar\Core\Contracts\Actions\Orders\FinalizesOrderRefund;
+use Lunar\Core\Contracts\Actions\Orders\ResolvesPaymentStatus;
 use Lunar\Core\Contracts\OrderPlacedEventDispatcher;
 use Lunar\Core\DataObjects\FinalizeOrderCaptureRequest;
 use Lunar\Core\DataObjects\FinalizeOrderCaptureResult;
@@ -35,13 +40,18 @@ it('keeps original capture placement and claim fingerprint bytes with the refund
         OrderFinalizationFingerprint::CONTRACT_VERSION, $sid, 'order_placement',
         'checkout:original', str_repeat('b', 64), 1000, 'USD', $capture, null,
     );
+    $zero = new FinalizeOrderPlacementRequest(
+        OrderFinalizationFingerprint::CONTRACT_VERSION, $sid, 'order_placement',
+        'checkout:original', str_repeat('b', 64), 0, 'USD', null, str_repeat('c', 64),
+    );
     // Frozen independent SHA-256 vectors for the original big-endian length frames.
-    expect(OrderFinalizationFingerprint::capture($capture))->toBe('0c5f17057227ae4865314be4aa139be3be01cd53aa859c66937997e5553f7767')
+    expect(OrderFinalizationFingerprint::placement($zero))->toBe('c0604541580c4fbaa4c693c30d253686c28da378bdc1152bb6d26ef28cdd88d1')
+        ->and(OrderFinalizationFingerprint::capture($capture))->toBe('0c5f17057227ae4865314be4aa139be3be01cd53aa859c66937997e5553f7767')
         ->and(OrderFinalizationFingerprint::placement($placement))->toBe('660c6af0b1d25737473308fa6e315d7631e93506034baf0a9760315e6677676c')
         ->and(OrderFinalizationFingerprint::orderPlacedClaim($sid, 'order_placement', 'checkout:original'))->toBe('0410ff375a3bc4c85bbc353b5c3153dccaf80ca3aefad7f1670cb78260e17360')
-        ->and(app(FinalizesOrderCapture::class))->toBeInstanceOf(\Lunar\Core\Actions\Orders\FinalizeOrderCapture::class)
-        ->and(app(FinalizesOrderPlacement::class))->toBeInstanceOf(\Lunar\Core\Actions\Orders\FinalizeOrderPlacement::class)
-        ->and(app(FinalizesOrderRefund::class))->toBeInstanceOf(\Lunar\Core\Actions\Orders\FinalizeOrderRefund::class);
+        ->and(app(FinalizesOrderCapture::class))->toBeInstanceOf(FinalizeOrderCapture::class)
+        ->and(app(FinalizesOrderPlacement::class))->toBeInstanceOf(FinalizeOrderPlacement::class)
+        ->and(app(FinalizesOrderRefund::class))->toBeInstanceOf(FinalizeOrderRefund::class);
 });
 
 beforeEach(function () {
@@ -770,4 +780,162 @@ it('registers a scalar-only dispatcher callback for the owning commit', function
         [$order->public_id, $result->order_placed_claim_identity],
     ])->and($dispatcher->transactionLevels)->toBe([0])
         ->and($dispatcher->observedCommittedPlacement)->toBe([true]);
+});
+
+function finalizationWriteoffRequest(Order $order, array $overrides = []): FinalizeOrderPlacementRequest
+{
+    return finalizationPlacementRequest($order, null, array_merge([
+        'zero_total_proof_sha256' => null,
+        'approved_writeoff_amount_minor' => (int) $order->total,
+        'approved_writeoff_proof_sha256' => str_repeat('d', 64),
+    ], $overrides));
+}
+
+it('places and replays exact positive writeoff provenance with no captured or refundable money', function () {
+    $order = Order::factory()->create(['sub_total' => 90, 'tax_total' => 4, 'total' => 94, 'currency_code' => 'USD']);
+    Event::fake([OrderPlaced::class]);
+    $request = finalizationWriteoffRequest($order);
+    $first = app(FinalizesOrderPlacement::class)->execute($request);
+    $replay = app(FinalizesOrderPlacement::class)->execute($request);
+
+    expect($order->refresh()->total)->toBe(94)
+        ->and($order->sub_total)->toBe(90)
+        ->and($order->tax_total)->toBe(4)
+        ->and($order->placement_writeoff_amount_minor)->toBe(94)
+        ->and($order->placement_writeoff_proof_sha256)->toBe(str_repeat('d', 64))
+        ->and($order->placement_transaction_id)->toBeNull()
+        ->and($order->placement_zero_total_proof_sha256)->toBeNull()
+        ->and((string) $order->payment_status)->toBe('paid')
+        ->and($order->transactions()->count())->toBe(0)
+        ->and(RefundOrder::availableToRefund($order))->toBe(0)
+        ->and($first->transaction_created)->toBeFalse()
+        ->and($first->transaction_replayed)->toBeFalse()
+        ->and($first->transaction_identity)->toBeNull()
+        ->and($first->approved_writeoff_amount_minor)->toBe(94)
+        ->and($first->approved_writeoff_proof_sha256)->toBe(str_repeat('d', 64))
+        ->and($replay->approved_writeoff_amount_minor)->toBe(94)
+        ->and($replay->approved_writeoff_proof_sha256)->toBe($first->approved_writeoff_proof_sha256)
+        ->and($replay->placed_at_utc)->toBe($first->placed_at_utc)
+        ->and($replay->placement_replayed)->toBeTrue()
+        ->and($replay->order_placed_claim_identity)->toBe($first->order_placed_claim_identity);
+    Event::assertDispatchedTimes(OrderPlaced::class, 1);
+
+    foreach ([
+        ['approved_writeoff_proof_sha256' => str_repeat('e', 64)],
+        ['approved_writeoff_amount_minor' => 93],
+        ['currency' => 'EUR'],
+        ['caller_finalization_identity' => 'different-caller'],
+        ['source_state_digest_sha256' => str_repeat('f', 64)],
+    ] as $change) {
+        expect(fn () => app(FinalizesOrderPlacement::class)->execute(finalizationWriteoffRequest($order, $change)))
+            ->toThrow(OrderActionException::class);
+    }
+    expect($order->transactions()->count())->toBe(0);
+});
+
+it('rejects incomplete or conflicting writeoff authority before placement', function () {
+    $order = Order::factory()->create(['total' => 94, 'currency_code' => 'USD']);
+    Event::fake([OrderPlaced::class]);
+    foreach ([
+        ['approved_writeoff_amount_minor' => null],
+        ['approved_writeoff_amount_minor' => 0],
+        ['approved_writeoff_amount_minor' => 93],
+        ['approved_writeoff_proof_sha256' => null],
+        ['approved_writeoff_proof_sha256' => str_repeat('D', 64)],
+        ['capture' => finalizationCaptureRequest($order)],
+        ['zero_total_proof_sha256' => str_repeat('c', 64)],
+        ['order_total_minor' => 0],
+        ['currency' => 'EUR'],
+    ] as $change) {
+        expect(fn () => app(FinalizesOrderPlacement::class)->execute(finalizationWriteoffRequest($order, $change)))
+            ->toThrow(OrderActionException::class)
+            ->and($order->refresh()->isDraft())->toBeTrue()
+            ->and($order->placement_writeoff_amount_minor)->toBeNull()
+            ->and($order->order_placed_claim_identity)->toBeNull();
+    }
+    foreach (['intent', 'capture', 'refund'] as $type) {
+        $funded = Order::factory()->create(['total' => 94, 'currency_code' => 'USD']);
+        Transaction::factory()->for($funded)->create(['type' => $type, 'success' => true, 'amount' => 94]);
+        expect(fn () => app(FinalizesOrderPlacement::class)->execute(finalizationWriteoffRequest($funded)))
+            ->toThrow(OrderActionException::class)
+            ->and($funded->refresh()->isDraft())->toBeTrue();
+    }
+    Event::assertNotDispatched(OrderPlaced::class);
+});
+
+it('rolls writeoff proof placement and claim back with an outer transaction', function () {
+    $order = Order::factory()->create(['total' => 94, 'currency_code' => 'USD']);
+    Event::fake([OrderPlaced::class]);
+    expect(fn () => DB::transaction(function () use ($order): never {
+        app(FinalizesOrderPlacement::class)->execute(finalizationWriteoffRequest($order));
+        throw new RuntimeException('writeoff outer rollback');
+    }))->toThrow(RuntimeException::class, 'writeoff outer rollback');
+
+    expect($order->refresh()->isDraft())->toBeTrue()
+        ->and($order->placement_writeoff_amount_minor)->toBeNull()
+        ->and($order->placement_writeoff_proof_sha256)->toBeNull()
+        ->and($order->placement_finalization_identity)->toBeNull()
+        ->and($order->order_placed_claim_identity)->toBeNull()
+        ->and($order->transactions()->count())->toBe(0);
+    Event::assertNotDispatched(OrderPlaced::class);
+});
+
+it('rolls persisted writeoff proof back when payment status fails before commit', function () {
+    $order = Order::factory()->create(['total' => 94, 'currency_code' => 'USD']);
+    Event::fake([OrderPlaced::class]);
+    app()->instance(ResolvesPaymentStatus::class,
+        new class implements ResolvesPaymentStatus
+        {
+            public function execute(Order $order): string
+            {
+                expect($order->placement_writeoff_amount_minor)->toBe(94)
+                    ->and($order->isPlaced())->toBeTrue();
+                throw new RuntimeException('writeoff precommit fault');
+            }
+        });
+    expect(fn () => app(FinalizesOrderPlacement::class)->execute(finalizationWriteoffRequest($order)))
+        ->toThrow(RuntimeException::class, 'writeoff precommit fault')
+        ->and($order->refresh()->isDraft())->toBeTrue()
+        ->and($order->placement_writeoff_proof_sha256)->toBeNull()
+        ->and($order->placement_writeoff_amount_minor)->toBeNull()
+        ->and($order->placement_finalization_identity)->toBeNull()
+        ->and($order->order_placed_claim_identity)->toBeNull();
+    Event::assertNotDispatched(OrderPlaced::class);
+});
+
+it('recovers the same committed writeoff claim after an afterCommit listener fault', function () {
+    $order = Order::factory()->create(['total' => 94, 'currency_code' => 'USD', 'notes' => null]);
+    $request = finalizationWriteoffRequest($order);
+    $attempts = 0;
+    Event::listen(OrderPlaced::class, function (OrderPlaced $event) use (&$attempts): void {
+        $attempts++;
+        expect($event->order->isPlaced())->toBeTrue()
+            ->and($event->order->placement_writeoff_amount_minor)->toBe(94);
+        $event->order->forceFill(['notes' => 'one committed listener effect'])->saveQuietly();
+        if ($attempts === 1) {
+            throw new RuntimeException('writeoff listener fault');
+        }
+    });
+
+    expect(fn () => app(FinalizesOrderPlacement::class)->execute($request))
+        ->toThrow(RuntimeException::class, 'writeoff listener fault');
+    $order->refresh();
+    $claim = $order->order_placed_claim_identity;
+    $placedAt = $order->getRawOriginal('placed_at');
+    expect($order->isPlaced())->toBeTrue()
+        ->and($order->total)->toBe(94)
+        ->and($order->placement_writeoff_proof_sha256)->toBe(str_repeat('d', 64))
+        ->and($claim)->not->toBeNull()
+        ->and($order->order_placed_claim_dispatched_at)->toBeNull()
+        ->and($order->notes)->toBeNull();
+
+    $recovered = app(FinalizesOrderPlacement::class)->execute($request);
+    app(FinalizesOrderPlacement::class)->execute($request);
+    expect($recovered->placement_replayed)->toBeTrue()
+        ->and($recovered->order_placed_claim_identity)->toBe($claim)
+        ->and($order->refresh()->getRawOriginal('placed_at'))->toBe($placedAt)
+        ->and($order->order_placed_claim_dispatched_at)->not->toBeNull()
+        ->and($order->notes)->toBe('one committed listener effect')
+        ->and($order->transactions()->count())->toBe(0)
+        ->and($attempts)->toBe(2);
 });

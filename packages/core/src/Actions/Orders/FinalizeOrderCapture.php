@@ -35,6 +35,10 @@ final class FinalizeOrderCapture implements FinalizesOrderCapture
                 throw new OrderActionException('The Lunar order does not exist.');
             }
 
+            if (OrderFinalizationFingerprint::hasPlacementWriteoff($order)) {
+                throw new OrderActionException('An approved-writeoff order cannot be collected.');
+            }
+
             /** @var Transaction|null $existing */
             $existing = $order->transactions()
                 ->where('finalization_transition_kind', $request->transition_kind)

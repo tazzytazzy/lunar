@@ -15,5 +15,7 @@ final readonly class FinalizeOrderPlacementResult
         public ?string $zero_total_proof_sha256,
         public string $order_placed_claim_identity,
         public bool $placement_replayed,
+        public ?int $approved_writeoff_amount_minor = null,
+        public ?string $approved_writeoff_proof_sha256 = null,
     ) {}
 }

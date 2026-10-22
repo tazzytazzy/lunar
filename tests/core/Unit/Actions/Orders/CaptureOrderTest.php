@@ -1,19 +1,26 @@
 <?php
 
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Illuminate\Support\Facades\Event;
 use Lunar\Core\Actions\Orders\CaptureOrder;
+use Lunar\Core\Contracts\Actions\Orders\FinalizesOrderCapture;
+use Lunar\Core\Contracts\Actions\Orders\FinalizesOrderPlacement;
+use Lunar\Core\DataObjects\FinalizeOrderCaptureRequest;
+use Lunar\Core\DataObjects\FinalizeOrderPlacementRequest;
 use Lunar\Core\DataObjects\PaymentCapture;
+use Lunar\Core\Events\Orders\OrderPlaced;
 use Lunar\Core\Exceptions\OrderActionException;
 use Lunar\Core\Facades\Payments;
 use Lunar\Core\Models\Currency;
 use Lunar\Core\Models\Language;
 use Lunar\Core\Models\Order;
 use Lunar\Core\Models\Transaction;
+use Lunar\Core\Support\OrderFinalizationFingerprint;
 use Lunar\Tests\Core\Stubs\TestPaymentDriver;
 use Lunar\Tests\Core\TestCase;
 
 uses(TestCase::class);
-uses(RefreshDatabase::class);
+uses(DatabaseTruncation::class);
 
 beforeEach(function () {
     Language::factory()->create(['default' => true, 'code' => 'en']);
@@ -91,4 +98,44 @@ it('reports canRun false when a capture already exists', function () {
     ]);
 
     expect(CaptureOrder::canRun($order))->toBeFalse();
+});
+
+it('denies legacy and provider-free collection from a stale writeoff order before a driver call', function () {
+    $order = Order::factory()->create(['total' => 94, 'currency_code' => $this->currency->code]);
+    $stale = $order->fresh();
+    Event::fake([OrderPlaced::class]);
+    $request = new FinalizeOrderPlacementRequest(
+        OrderFinalizationFingerprint::CONTRACT_VERSION,
+        $order->public_id, 'order_placement', 'writeoff:capture-fence', str_repeat('a', 64),
+        94, $order->currency_code, null, null, 94, str_repeat('b', 64),
+    );
+    app(FinalizesOrderPlacement::class)->execute($request);
+    // Even an erroneously appended intent cannot reopen collection from an old model.
+    $intent = Transaction::factory()->for($order)->create([
+        'type' => 'intent', 'success' => true, 'driver' => 'forbidden', 'amount' => 94,
+    ]);
+    Payments::shouldReceive('driver')->never();
+
+    expect(CaptureOrder::canRun($stale))->toBeFalse()
+        ->and(fn () => app(CaptureOrder::class)->execute($stale, $intent->id, '0.94'))
+        ->toThrow(OrderActionException::class, 'cannot be collected')
+        ->and(fn () => app(FinalizesOrderCapture::class)->execute(
+            new FinalizeOrderCaptureRequest(
+                OrderFinalizationFingerprint::CONTRACT_VERSION,
+                $order->public_id, 'order_capture', 'later:capture', 'forbidden', 'later',
+                94, $order->currency_code, str_repeat('c', 64),
+            ),
+        ))->toThrow(OrderActionException::class, 'cannot be collected')
+        ->and($order->captures()->count())->toBe(0);
+});
+
+it('denies a legacy driver dispatch inside an outer transaction', function () {
+    $order = Order::factory()->create(['currency_code' => $this->currency->code]);
+    $intent = Transaction::factory()->for($order)->create([
+        'type' => 'intent', 'success' => true, 'driver' => 'forbidden', 'amount' => 1000,
+    ]);
+    Payments::shouldReceive('driver')->never();
+    expect(fn () => $order->getConnection()->transaction(
+        fn () => app(CaptureOrder::class)->execute($order, $intent->id, '1.00'),
+    ))->toThrow(OrderActionException::class, 'outside-transaction');
 });

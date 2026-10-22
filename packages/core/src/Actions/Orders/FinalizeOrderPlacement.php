@@ -66,7 +66,11 @@ final class FinalizeOrderPlacement implements FinalizesOrderPlacement
             $placementTransactionId = null;
             $zeroTotalProof = null;
 
-            if ($request->order_total_minor > 0) {
+            if ($request->approved_writeoff_amount_minor !== null) {
+                if ($order->transactions()->whereSuccess(true)->whereIn('type', ['intent', 'capture', 'refund'])->exists()) {
+                    throw new OrderActionException('Approved-writeoff placement forbids successful intent, capture or refund authority.');
+                }
+            } elseif ($request->order_total_minor > 0) {
                 if ($order->captures()->whereSuccess(true)->exists()) {
                     throw new OrderActionException('Paid placement requires an order with no prior successful capture.');
                 }
@@ -113,12 +117,24 @@ final class FinalizeOrderPlacement implements FinalizesOrderPlacement
                 'placement_fingerprint_sha256' => $fingerprint,
                 'placement_transaction_id' => $placementTransactionId,
                 'placement_zero_total_proof_sha256' => $zeroTotalProof,
+                'placement_writeoff_amount_minor' => $request->approved_writeoff_amount_minor,
+                'placement_writeoff_proof_sha256' => $request->approved_writeoff_proof_sha256,
                 'order_placed_claim_identity' => $claimIdentity,
                 'order_placed_claim_dispatched_at' => null,
                 'updated_at' => now(),
             ]);
 
             $order->refresh();
+
+            if ($request->approved_writeoff_amount_minor !== null) {
+                OrderFinalizationFingerprint::assertPlacementWriteoff($order);
+                $paymentStatus = $this->resolvePaymentStatus->execute($order);
+                if ($paymentStatus !== Paid::class) {
+                    throw new OrderActionException('Approved-writeoff placement must resolve payment status to paid.');
+                }
+                $order->forceFill(['payment_status' => $paymentStatus])->saveQuietly();
+            }
+
             $this->dispatchAfterCommitWhenPending($order, $connection);
 
             return new FinalizeOrderPlacementResult(
@@ -132,6 +148,8 @@ final class FinalizeOrderPlacement implements FinalizesOrderPlacement
                 zero_total_proof_sha256: $zeroTotalProof,
                 order_placed_claim_identity: $claimIdentity,
                 placement_replayed: false,
+                approved_writeoff_amount_minor: $request->approved_writeoff_amount_minor,
+                approved_writeoff_proof_sha256: $request->approved_writeoff_proof_sha256,
             );
         });
     }
@@ -150,6 +168,17 @@ final class FinalizeOrderPlacement implements FinalizesOrderPlacement
 
         if ($request->order_total_minor < 0) {
             throw new OrderActionException('The placement total must be a non-negative PHP integer.');
+        }
+
+        if ($request->approved_writeoff_amount_minor !== null || $request->approved_writeoff_proof_sha256 !== null) {
+            if ($request->capture !== null || $request->zero_total_proof_sha256 !== null
+                || $request->order_total_minor <= 0
+                || $request->approved_writeoff_amount_minor !== $request->order_total_minor) {
+                throw new OrderActionException('Approved-writeoff placement requires the exact positive total and forbids capture or zero-total proof.');
+            }
+            OrderFinalizationFingerprint::assertSha256($request->approved_writeoff_proof_sha256, 'The approved writeoff proof');
+
+            return;
         }
 
         if ($request->capture !== null) {
@@ -199,6 +228,10 @@ final class FinalizeOrderPlacement implements FinalizesOrderPlacement
 
     private function assertOrderEligible(Order $order, FinalizeOrderPlacementRequest $request): void
     {
+        if (OrderFinalizationFingerprint::hasPlacementWriteoff($order)) {
+            throw new OrderActionException('An unplaced order cannot carry placement writeoff provenance.');
+        }
+
         $storedTotal = OrderFinalizationFingerprint::nonNegativeInteger(
             $order->getRawOriginal('total'),
             'The order total',
@@ -257,7 +290,16 @@ final class FinalizeOrderPlacement implements FinalizesOrderPlacement
         $transactionReplayed = false;
         $storedProof = $order->placement_zero_total_proof_sha256;
 
-        if ($request->capture !== null) {
+        if ($request->approved_writeoff_amount_minor !== null) {
+            $this->assertTransactionLedger($order);
+            OrderFinalizationFingerprint::assertPlacementWriteoff($order);
+            if ($order->placement_writeoff_amount_minor !== $request->approved_writeoff_amount_minor
+                || ! OrderFinalizationFingerprint::equals((string) $order->placement_writeoff_proof_sha256, (string) $request->approved_writeoff_proof_sha256)) {
+                throw new OrderActionException('The stored writeoff placement conflicts with the replay request.');
+            }
+        } elseif (OrderFinalizationFingerprint::hasPlacementWriteoff($order)) {
+            throw new OrderActionException('The stored placement writeoff conflicts with the replay request.');
+        } elseif ($request->capture !== null) {
             if ($order->placement_transaction_id === null || $storedProof !== null) {
                 throw new OrderActionException('The stored paid placement state is invalid.');
             }
@@ -291,6 +333,8 @@ final class FinalizeOrderPlacement implements FinalizesOrderPlacement
             zero_total_proof_sha256: $storedProof,
             order_placed_claim_identity: $claimIdentity,
             placement_replayed: true,
+            approved_writeoff_amount_minor: $order->placement_writeoff_amount_minor,
+            approved_writeoff_proof_sha256: $order->placement_writeoff_proof_sha256,
         );
     }
 
