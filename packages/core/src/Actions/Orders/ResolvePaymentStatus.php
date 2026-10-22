@@ -25,30 +25,32 @@ class ResolvePaymentStatus implements ResolvesPaymentStatus
 {
     public function execute(Order $order): string
     {
-        $current = $order->exists ? $order->newModelQuery()->findOrFail($order->getKey()) : $order;
-        if (OrderFinalizationFingerprint::hasPlacementWriteoff($current)) {
-            OrderFinalizationFingerprint::assertPlacementWriteoff($current);
+        return $order->getConnection()->transaction(function () use ($order): string {
+            $current = $order->exists ? $order->newModelQuery()->whereKey($order->getKey())->lockForUpdate()->firstOrFail() : $order;
+            if (OrderFinalizationFingerprint::hasPlacementWriteoff($current)) {
+                OrderFinalizationFingerprint::assertPlacementWriteoff($current);
 
-            return Paid::class;
-        }
+                return Paid::class;
+            }
 
-        /** @var Order $order */
-        $captured = (int) $order->captures()->whereSuccess(true)->sum('amount');
-        $refunded = (int) $order->refunds()->whereSuccess(true)->sum('amount');
-        $authorized = $order->intents()->whereSuccess(true)->exists();
-        $hasTransactions = $order->transactions()->exists();
-        $total = (int) $order->total;
+            /** @var Order $order */
+            $captured = (int) $order->captures()->whereSuccess(true)->sum('amount');
+            $refunded = (int) $order->refunds()->whereSuccess(true)->sum('amount');
+            $authorized = $order->intents()->whereSuccess(true)->exists();
+            $hasTransactions = $order->transactions()->exists();
+            $total = (int) $order->total;
 
-        return match (true) {
-            $captured > 0 && $refunded >= $captured => Refunded::class,
-            $captured >= $total && $refunded > 0 => PartiallyRefunded::class,
-            $captured >= $total && $captured > 0 => Paid::class,
-            // A zero-total order with no refunds settles as paid.
-            $total === 0 && $refunded === 0 => Paid::class,
-            $captured > 0 => PartiallyPaid::class,
-            $authorized => Authorized::class,
-            $hasTransactions => Voided::class,
-            default => Pending::class,
-        };
+            return match (true) {
+                $captured > 0 && $refunded >= $captured => Refunded::class,
+                $captured >= $total && $refunded > 0 => PartiallyRefunded::class,
+                $captured >= $total && $captured > 0 => Paid::class,
+                // A zero-total order with no refunds settles as paid.
+                $total === 0 && $refunded === 0 => Paid::class,
+                $captured > 0 => PartiallyPaid::class,
+                $authorized => Authorized::class,
+                $hasTransactions => Voided::class,
+                default => Pending::class,
+            };
+        });
     }
 }

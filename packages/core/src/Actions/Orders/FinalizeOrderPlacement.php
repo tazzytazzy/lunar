@@ -60,17 +60,13 @@ final class FinalizeOrderPlacement implements FinalizesOrderPlacement
             }
 
             $this->assertOrderEligible($order, $request);
-            $this->assertTransactionLedger($order);
+            $this->assertTransactionLedger($order, $request->approved_writeoff_amount_minor !== null);
 
             $captureResult = null;
             $placementTransactionId = null;
             $zeroTotalProof = null;
 
-            if ($request->approved_writeoff_amount_minor !== null) {
-                if ($order->transactions()->whereSuccess(true)->whereIn('type', ['intent', 'capture', 'refund'])->exists()) {
-                    throw new OrderActionException('Approved-writeoff placement forbids successful intent, capture or refund authority.');
-                }
-            } elseif ($request->order_total_minor > 0) {
+            if ($request->capture !== null) {
                 if ($order->captures()->whereSuccess(true)->exists()) {
                     throw new OrderActionException('Paid placement requires an order with no prior successful capture.');
                 }
@@ -92,7 +88,7 @@ final class FinalizeOrderPlacement implements FinalizesOrderPlacement
                 }
 
                 $placementTransactionId = $captureTransaction->getKey();
-            } else {
+            } elseif ($request->order_total_minor === 0) {
                 if ($order->captures()->whereSuccess(true)->exists()) {
                     throw new OrderActionException('Zero-total placement forbids a prior successful capture.');
                 }
@@ -256,7 +252,7 @@ final class FinalizeOrderPlacement implements FinalizesOrderPlacement
         }
     }
 
-    private function assertTransactionLedger(Order $order): void
+    private function assertTransactionLedger(Order $order, bool $forbidSuccessfulCollection = false): void
     {
         /** @var Transaction $transaction */
         foreach ($order->transactions()->lockForUpdate()->get() as $transaction) {
@@ -264,6 +260,10 @@ final class FinalizeOrderPlacement implements FinalizesOrderPlacement
                 $transaction->getRawOriginal('amount'),
                 'A persisted transaction amount',
             );
+            if ($forbidSuccessfulCollection && $transaction->success
+                && in_array($transaction->type, ['intent', 'capture', 'refund'], true)) {
+                throw new OrderActionException('Approved-writeoff placement forbids successful intent, capture or refund authority.');
+            }
         }
     }
 
@@ -291,7 +291,6 @@ final class FinalizeOrderPlacement implements FinalizesOrderPlacement
         $storedProof = $order->placement_zero_total_proof_sha256;
 
         if ($request->approved_writeoff_amount_minor !== null) {
-            $this->assertTransactionLedger($order);
             OrderFinalizationFingerprint::assertPlacementWriteoff($order);
             if ($order->placement_writeoff_amount_minor !== $request->approved_writeoff_amount_minor
                 || ! OrderFinalizationFingerprint::equals((string) $order->placement_writeoff_proof_sha256, (string) $request->approved_writeoff_proof_sha256)) {

@@ -12,6 +12,7 @@ use Lunar\Core\Exceptions\OrderActionException;
 use Lunar\Core\Models\Currency;
 use Lunar\Core\Models\Language;
 use Lunar\Core\Models\Order;
+use Lunar\Core\Models\Transaction;
 use Lunar\Core\States\Order\Payment\Authorized;
 use Lunar\Core\States\Order\Payment\Paid;
 use Lunar\Core\States\Order\Payment\PartiallyPaid;
@@ -146,3 +147,30 @@ test('erasing both writeoff columns cannot reopen positive native placement', fu
         ->and(fn () => app(FinalizesOrderPlacement::class)->execute($request))->toThrow(OrderActionException::class)
         ->and(CaptureOrder::canRun($order))->toBeFalse();
 });
+
+test('writeoff validation reloads persisted provenance instead of trusting a stale caller', function () {
+    $order = Order::factory()->create(['total' => 94]);
+    Event::fake([OrderPlaced::class]);
+    app(FinalizesOrderPlacement::class)->execute(paymentWriteoffRequest($order));
+    $stale = $order->fresh();
+    $order->newModelQuery()->whereKey($order->id)->update(['placement_writeoff_amount_minor' => 93]);
+
+    expect(fn () => OrderFinalizationFingerprint::assertPlacementWriteoff($stale))
+        ->toThrow(OrderActionException::class);
+});
+
+test('writeoff helper resolver and replay reject persisted successful financial authority', function (string $type) {
+    $order = Order::factory()->create(['total' => 94]);
+    Event::fake([OrderPlaced::class]);
+    $request = paymentWriteoffRequest($order);
+    app(FinalizesOrderPlacement::class)->execute($request);
+    $stale = $order->fresh();
+    // Deliberate invalid ingress reaches validation without observer recomputation rejecting setup.
+    Transaction::factory()->for($order)->createQuietly([
+        'type' => $type, 'success' => true, 'amount' => 94,
+    ]);
+
+    expect(fn () => OrderFinalizationFingerprint::assertPlacementWriteoff($stale))->toThrow(OrderActionException::class)
+        ->and(fn () => resolvePayment($stale))->toThrow(OrderActionException::class)
+        ->and(fn () => app(FinalizesOrderPlacement::class)->execute($request))->toThrow(OrderActionException::class);
+})->with(['intent', 'capture', 'refund']);

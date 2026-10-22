@@ -416,31 +416,41 @@ final class OrderFinalizationFingerprint
     /** Validates native binding only; TC owns approval and provider-confirmation authority. */
     public static function assertPlacementWriteoff(Order $order): void
     {
-        $amount = self::nonNegativeInteger($order->getRawOriginal('placement_writeoff_amount_minor'), 'The placement writeoff amount');
-        $total = self::nonNegativeInteger($order->getRawOriginal('total'), 'The order total');
-        self::assertCommonRequest(
-            self::CONTRACT_VERSION, (string) $order->public_id,
-            (string) $order->placement_transition_kind, self::PLACEMENT_TRANSITION,
-            (string) $order->placement_finalization_identity, (string) $order->currency_code,
-            (string) $order->placement_source_state_digest_sha256,
-        );
-        self::assertSha256($order->placement_writeoff_proof_sha256, 'The placement writeoff proof');
+        $order->getConnection()->transaction(function () use ($order): void {
+            /** @var Order $order */
+            $order = $order->newModelQuery()->whereKey($order->getKey())->lockForUpdate()->firstOrFail();
+            $amount = self::nonNegativeInteger($order->getRawOriginal('placement_writeoff_amount_minor'), 'The placement writeoff amount');
+            $total = self::nonNegativeInteger($order->getRawOriginal('total'), 'The order total');
+            self::assertCommonRequest(
+                self::CONTRACT_VERSION, (string) $order->public_id,
+                (string) $order->placement_transition_kind, self::PLACEMENT_TRANSITION,
+                (string) $order->placement_finalization_identity, (string) $order->currency_code,
+                (string) $order->placement_source_state_digest_sha256,
+            );
+            self::assertSha256($order->placement_writeoff_proof_sha256, 'The placement writeoff proof');
 
-        $request = new FinalizeOrderPlacementRequest(
-            self::CONTRACT_VERSION, $order->public_id, $order->placement_transition_kind,
-            $order->placement_finalization_identity, $order->placement_source_state_digest_sha256,
-            $total, $order->currency_code, null, null, $amount, $order->placement_writeoff_proof_sha256,
-        );
+            $request = new FinalizeOrderPlacementRequest(
+                self::CONTRACT_VERSION, $order->public_id, $order->placement_transition_kind,
+                $order->placement_finalization_identity, $order->placement_source_state_digest_sha256,
+                $total, $order->currency_code, null, null, $amount, $order->placement_writeoff_proof_sha256,
+            );
 
-        if ($amount <= 0 || $amount !== $total || ! $order->isPlaced()
-            || $order->placement_transaction_id !== null || $order->placement_zero_total_proof_sha256 !== null
-            || ! self::equals((string) $order->placement_fingerprint_sha256, self::placement($request))
-            || ! self::equals((string) $order->order_placed_claim_identity, self::orderPlacedClaim(
-                $order->public_id, $order->placement_transition_kind, $order->placement_finalization_identity,
-            ))
-            || $order->transactions()->whereSuccess(true)->whereIn('type', ['intent', 'capture', 'refund'])->exists()) {
-            throw new OrderActionException('The stored approved-writeoff placement provenance is invalid.');
-        }
+            if ($amount <= 0 || $amount !== $total || ! $order->isPlaced()
+                || $order->placement_transaction_id !== null || $order->placement_zero_total_proof_sha256 !== null
+                || ! self::equals((string) $order->placement_fingerprint_sha256, self::placement($request))
+                || ! self::equals((string) $order->order_placed_claim_identity, self::orderPlacedClaim(
+                    $order->public_id, $order->placement_transition_kind, $order->placement_finalization_identity,
+                ))) {
+                throw new OrderActionException('The stored approved-writeoff placement provenance is invalid.');
+            }
+
+            foreach ($order->transactions()->lockForUpdate()->get() as $transaction) {
+                self::nonNegativeInteger($transaction->getRawOriginal('amount'), 'A persisted transaction amount');
+                if ($transaction->success && in_array($transaction->type, ['intent', 'capture', 'refund'], true)) {
+                    throw new OrderActionException('The stored approved-writeoff placement has conflicting collection authority.');
+                }
+            }
+        });
     }
 
     public static function orderPlacedClaim(
