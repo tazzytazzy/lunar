@@ -71,6 +71,7 @@ return [
         'refund' => [
             'label' => 'Refund',
             'modal_heading' => 'Refund payment',
+            'notify' => 'Худалдан авагчид мэдэгдэл илгээх',
             'confirm' => [
                 'helper_text' => 'I confirm I want to refund this amount.',
             ],
@@ -88,6 +89,16 @@ return [
             'notification' => [
                 'success' => 'Capture successful.',
                 'error' => 'Capture failed.',
+            ],
+        ],
+        'record_payment' => [
+            'label' => 'Төлбөр бүртгэх',
+            'modal_heading' => 'Захиалгын дараа хүлээн авсан төлбөрийг бүртгэх',
+            'reference' => [
+                'label' => 'Лавлагаа',
+            ],
+            'notification' => [
+                'success' => 'Төлбөр бүртгэгдлээ.',
             ],
         ],
         'place_on_hold' => [
@@ -205,6 +216,19 @@ return [
             ],
             'notification' => [
                 'success' => 'Stock adjusted.',
+            ],
+        ],
+        'set_incoming_stock' => [
+            'label' => 'Ирэх нөөц тохируулах',
+            'modal_heading' => 'Ирэх нөөц тохируулах',
+            'fields' => [
+                'incoming' => [
+                    'label' => 'Ирэх',
+                    'helper_text' => 'Үндсэн байршилд ирэхээр хүлээгдэж буй нэгж. Одоогийн утгыг солино.',
+                ],
+            ],
+            'notification' => [
+                'success' => 'Ирэх нөөц шинэчлэгдлээ.',
             ],
         ],
         'map_variants_to_options' => [

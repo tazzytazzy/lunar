@@ -203,6 +203,9 @@ return [
         'shipping_address' => [
             'label' => 'Shipping Address',
         ],
+        'pickup_location' => [
+            'label' => 'Pickup location',
+        ],
         'billing_address' => [
             'label' => 'Billing Address',
         ],
@@ -313,7 +316,7 @@ return [
             'shipped_at' => 'Shipped at',
             'handed_over' => [
                 'shipping' => 'Shipped at',
-                'collection' => 'Collected at',
+                'pickup' => 'Picked up at',
                 'digital' => 'Provisioned at',
             ],
             'handed_over_default' => 'Fulfilled at',
@@ -357,7 +360,7 @@ return [
                 'label' => 'Mark fulfilled',
                 'modal_heading' => 'Mark fulfilment as fulfilled',
                 'labels' => [
-                    'collection' => 'Mark collected',
+                    'pickup' => 'Mark picked up',
                 ],
                 'notification' => [
                     'success' => 'Fulfilment marked as fulfilled.',
@@ -380,6 +383,14 @@ return [
                 'notification' => [
                     'success' => 'Fulfilment location updated.',
                     'error' => 'Could not change the fulfilment location.',
+                ],
+            ],
+            'change_method' => [
+                'label' => 'Change to :method',
+                'address_hint' => 'This order has no shipping address. Enter the address to send these items to.',
+                'notification' => [
+                    'success' => 'Fulfilment method changed.',
+                    'error' => 'Could not change the fulfilment method.',
                 ],
             ],
             'return' => [

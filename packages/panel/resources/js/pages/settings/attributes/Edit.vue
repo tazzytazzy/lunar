@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { router, useForm } from '@inertiajs/vue3';
+import { router } from '@inertiajs/vue3';
+import { usePanelForm } from '../../../composables/usePanelForm';
+import { useLeaveGuard } from '../../../composables/useLeaveGuard';
 import { useI18n } from 'vue-i18n';
 import { type BreadcrumbItem } from '../../../components/Breadcrumbs.vue';
 import Button from '../../../components/Button.vue';
@@ -11,6 +13,7 @@ import Icon from '../../../components/Icon.vue';
 import Section from '../../../components/Section.vue';
 import Select from '../../../components/Select.vue';
 import StatusBadge from '../../../components/StatusBadge.vue';
+import Textarea from '../../../components/Textarea.vue';
 import TextInput from '../../../components/TextInput.vue';
 import Toggle from '../../../components/Toggle.vue';
 import Tooltip from '../../../components/Tooltip.vue';
@@ -19,6 +22,7 @@ import SettingsShell from '../../../layouts/SettingsShell.vue';
 type Attribute = {
     id: number;
     name: string;
+    description: string | null;
     handle: string;
     type: string;
     attribute_group_id: number | null;
@@ -90,8 +94,9 @@ const lookupRows = ref<Record<string, LookupRow[]>>(
 // Configuration values are type-specific scalars, plus lookup rows and tag lists.
 type ConfigurationValue = string | number | boolean | null | LookupRow[] | string[];
 
-const form = useForm({
+const form = usePanelForm({
     name: props.attribute.name,
+    description: props.attribute.description ?? '',
     handle: props.attribute.handle,
     attribute_group_id: props.attribute.attribute_group_id,
     position: String(props.attribute.position),
@@ -180,6 +185,8 @@ const scalarConfig = (key: string): string => {
 const configError = (key: string): string | undefined =>
     (form.errors as Record<string, string>)[`configuration.${key}`];
 
+useLeaveGuard(() => form.isDirty);
+
 const submit = (): void => {
     // A rule typed but not yet committed with Enter would otherwise be
     // silently discarded on save.
@@ -233,6 +240,11 @@ const confirmDestroy = (): void => {
                 <div>
                     <FieldLabel :hint="t('attributes_settings.handle_hint')">{{ t('attributes_settings.field_handle') }}</FieldLabel>
                     <TextInput :model-value="attribute.handle" disabled mono />
+                </div>
+                <div class="sm:col-span-2">
+                    <FieldLabel :hint="t('attributes_settings.description_hint')">{{ t('attributes_settings.field_description') }}</FieldLabel>
+                    <Textarea v-model="form.description" rows="2" maxlength="255" :invalid="!!form.errors.description" />
+                    <div v-if="form.errors.description" class="mt-1 text-[11px] text-danger">{{ form.errors.description }}</div>
                 </div>
                 <div>
                     <FieldLabel>{{ t('attributes_settings.field_group') }}</FieldLabel>

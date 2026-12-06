@@ -10,6 +10,7 @@ use Lunar\Core\Models\CollectionGroup;
 use Lunar\Core\States\Collection\Archived;
 use Lunar\Core\States\Collection\Draft;
 use Lunar\Core\States\Collection\Published;
+use Lunar\Panel\Http\Requests\Concerns\ValidatesFormSlices;
 
 /**
  * The minimal create payload: a default-locale name plus where the
@@ -18,6 +19,11 @@ use Lunar\Core\States\Collection\Published;
  */
 class CollectionStoreRequest extends FormRequest
 {
+    use ValidatesFormSlices;
+
+    /** @var class-string<Collection> */
+    protected string $sliceModel = Collection::class;
+
     /**
      * @return array<string, array<int, mixed>>
      */
@@ -28,6 +34,21 @@ class CollectionStoreRequest extends FormRequest
             'collection_group_id' => ['required', 'integer', Rule::exists((new CollectionGroup)->getTable(), 'id')],
             'parent_id' => ['nullable', 'integer', Rule::exists((new Collection)->getTable(), 'id')],
             'status' => ['nullable', Rule::in([Published::$name, Draft::$name, Archived::$name])],
+        ];
+    }
+
+    /**
+     * Field names for validation messages, matching the collection page's.
+     *
+     * @return array<string, string>
+     */
+    public function attributes(): array
+    {
+        return [
+            'name' => __('panel::collections.field_name'),
+            'collection_group_id' => __('panel::collections.field_group'),
+            'parent_id' => __('panel::collections.field_parent'),
+            'status' => __('panel::collections.field_status'),
         ];
     }
 

@@ -2,16 +2,22 @@
 
 use Illuminate\Support\Facades\Event;
 use Lunar\Core\DataObjects\PaymentAuthorize;
+use Lunar\Core\Models\Cart;
 use Lunar\Core\Models\Currency;
+use Lunar\Core\Models\Order;
 use Lunar\Core\Models\Transaction;
 use Lunar\Stripe\Events\OrphanedPaymentIntentDetected;
 use Lunar\Stripe\Facades\Stripe;
 use Lunar\Stripe\Managers\StripeManager;
+use Lunar\Stripe\MockClient;
 use Lunar\Stripe\Models\StripePaymentIntent;
 use Lunar\Stripe\StripePaymentType;
 use Lunar\Tests\Stripe\Unit\TestCase;
 use Lunar\Tests\Stripe\Utils\CartBuilder;
 use Lunar\Tests\Stripe\Utils\StripeFake;
+use Stripe\ApiRequestor;
+use Stripe\Exception\ApiConnectionException;
+use Stripe\HttpClient\ClientInterface;
 
 use function Pest\Laravel\assertDatabaseHas;
 
@@ -30,7 +36,11 @@ it('can capture an order', function () {
     expect($response)->toBeInstanceOf(PaymentAuthorize::class)
         ->and($response->success)->toBeTrue()
         ->and($cart->refresh()->completedOrder->placed_at)->not()->toBeNull()
-        ->and($cart->paymentIntents->first()->intent_id)->toEqual('PI_CAPTURE');
+        ->and($cart->paymentIntents->first()->intent_id)->toEqual('PI_CAPTURE')
+        // No local StripePaymentIntent row existed before authorize() ran, so
+        // this is the fallback creation path; an automatic-capture intent
+        // must stamp 'standard', not cross-contaminate as a hold.
+        ->and($cart->paymentIntents->first()->flavour)->toEqual('standard');
 
     assertDatabaseHas((new Transaction)->getTable(), [
         'order_id' => $cart->refresh()->completedOrder->id,
@@ -177,7 +187,7 @@ it('can handle multiple payment events', function () {
         ->and($cart->paymentIntents->first()->intent_id)->toEqual('PI_FIRST_FAIL_THEN_CAPTURE');
 });
 
-it('will fail if intent is in final status', function () {
+it('returns the placed order when the same intent is authorised again', function () {
     $cart = CartBuilder::build();
     $order = $cart->createOrder();
 
@@ -198,11 +208,13 @@ it('will fail if intent is in final status', function () {
         'payment_intent' => 'PI_CAPTURE',
     ])->authorize();
 
+    // Idempotent: the consumer and the webhook can both place the same
+    // intent, and the second gets the placed order back, not a failure.
     expect($response)->toBeInstanceOf(PaymentAuthorize::class)
-        ->and($response->success)->toBeFalse()
-        ->and($response->message)->toEqual('Payment intent already processed')
+        ->and($response->success)->toBeTrue()
+        ->and($response->orderId)->toBe($order->id)
         ->and($cart->refresh()->completedOrder->placed_at)->not()->toBeNull()
-        ->and($cart->paymentIntents->first()->intent_id)->toEqual('PI_CAPTURE');
+        ->and($cart->paymentIntents()->count())->toBe(1);
 });
 
 it('will fail if cart already has an order', function () {
@@ -321,6 +333,31 @@ it('syncs payment intent status when order creation fails on a non-succeeded str
         'intent_id' => 'PI_FAIL',
         'cart_id' => $cart->id,
         'status' => 'requires_payment_method',
+    ]);
+
+    Event::assertNotDispatched(OrphanedPaymentIntentDetected::class);
+});
+
+it('cancels an uncaptured intent when order creation fails', function () {
+    Event::fake([OrphanedPaymentIntentDetected::class]);
+    config(['lunar.stripe.policy' => 'manual']);
+
+    $cart = CartBuilder::build();
+    $cart->addresses()->delete();
+    $cart->refresh();
+
+    $mock = StripeFake::forCart($cart, ['status' => 'requires_capture']);
+
+    $response = (new StripePaymentType)->cart($cart)->withData([
+        'payment_intent' => 'PI_CAPTURE',
+    ])->authorize();
+
+    expect($response->success)->toBeFalse()
+        ->and(collect($mock->requests)->filter(fn ($r) => str_ends_with($r['url'], 'PI_CAPTURE/cancel')))->toHaveCount(1);
+
+    assertDatabaseHas(StripePaymentIntent::class, [
+        'intent_id' => 'PI_CAPTURE',
+        'status' => 'canceled',
     ]);
 
     Event::assertNotDispatched(OrphanedPaymentIntentDetected::class);
@@ -510,4 +547,212 @@ it('converts capture and refund amounts to stripe scale and stores refunds in lu
     $refund = $order->transactions()->where('type', 'refund')->first();
 
     expect($refund->amount)->toBe(500);
+});
+
+it('rejects an intent that matches a stale persisted total but not the pipeline result', function () {
+    // Persist a snapshot, then tamper with it so the row reads a lower total
+    // than the pipeline produces, while still looking fresh.
+    $cart = CartBuilder::build()->refresh()->calculate();
+
+    expect($cart->totalsAreFresh())->toBeTrue();
+
+    Cart::query()->whereKey($cart->id)->toBase()->update(['total' => 100]);
+
+    $stale = StripeManager::toStripeAmount(100, $cart->currency);
+
+    Stripe::fake([
+        'amount' => $stale,
+        'amount_received' => $stale,
+        'currency' => strtolower($cart->currency->code),
+    ]);
+
+    $response = (new StripePaymentType)->cart(Cart::query()->find($cart->id))->withData([
+        'reference' => 'PI_CAPTURE',
+    ])->authorize();
+
+    expect($response->success)->toBeFalse()
+        ->and($response->message)->toEqual('Payment intent amount does not match order total')
+        ->and($cart->refresh()->completedOrder)->toBeNull();
+});
+
+it('places from the gateway-neutral reference key', function () {
+    $cart = CartBuilder::build();
+    StripeFake::forCart($cart);
+
+    $response = (new StripePaymentType)->cart($cart)->withData(['reference' => 'PI_CAPTURE'])->authorize();
+
+    expect($response->success)->toBeTrue()
+        ->and($cart->refresh()->completedOrder)->not->toBeNull();
+});
+
+it('places a hold captured for less than it authorised', function () {
+    // Stripe keeps `amount` at the authorisation after a partial capture, so
+    // placement compares what was captured.
+    $cart = CartBuilder::build();
+    $cart->calculate();
+    $total = StripeManager::toStripeAmount($cart->total->value, $cart->currency);
+
+    StripeFake::forCart($cart, ['amount' => $total + 500, 'amount_received' => $total]);
+
+    $response = (new StripePaymentType)->cart($cart)->withData(['reference' => 'PI_CAPTURE'])->authorize();
+
+    expect($response->success)->toBeTrue();
+});
+
+it('does not hand another cart the placed order for a reused reference', function () {
+    $cart = CartBuilder::build();
+    StripeFake::forCart($cart);
+    (new StripePaymentType)->cart($cart)->withData(['reference' => 'PI_CAPTURE'])->authorize();
+
+    $otherCart = Cart::factory()->create(['currency_id' => $cart->currency_id]);
+
+    $response = (new StripePaymentType)->cart($otherCart)->withData(['reference' => 'PI_CAPTURE'])->authorize();
+
+    expect($response->success)->toBeFalse()
+        ->and($response->orderId)->toBeNull();
+});
+
+it('places a standard intent at requires_capture without capturing under the manual policy', function () {
+    config(['lunar.stripe.policy' => 'manual']);
+    $cart = CartBuilder::build();
+    $draft = $cart->createOrder();
+    $mock = StripeFake::forCart($cart, ['status' => 'requires_capture']);
+
+    $response = (new StripePaymentType)->cart($cart)->withData(['reference' => 'PI_CAPTURE'])->authorize();
+
+    expect($response->success)->toBeTrue()
+        ->and($response->orderId)->toBe($draft->id)
+        ->and($draft->refresh()->placed_at)->not->toBeNull()
+        ->and(collect($mock->requests)->filter(fn ($r) => str_contains($r['url'], '/capture')))->toBeEmpty();
+});
+
+it('records the charge and the refund on the draft when placement refunds instead', function () {
+    $cart = CartBuilder::build();
+    $cart->paymentIntents()->create(['intent_id' => 'PI_CAPTURE', 'status' => 'succeeded', 'flavour' => 'standard']);
+    $draft = $cart->createOrder();
+    StripeFake::forCart($cart);
+
+    $refund = (new StripePaymentType)->refundIntent($cart, 'PI_CAPTURE', $cart->total, 'key');
+
+    $transactions = $draft->transactions()->get();
+    $capture = $transactions->firstWhere('type', 'capture');
+    $refunded = $transactions->firstWhere('type', 'refund');
+
+    expect($draft->refresh()->placed_at)->toBeNull()
+        ->and($capture)->not->toBeNull()
+        ->and($refunded->reference)->toBe($refund->reference)
+        ->and($refund->transaction?->id)->toBe($refunded->id)
+        ->and($refunded->parent_transaction_id)->toBe($capture->id);
+});
+
+it('places an intent from createIntent() against the draft, and returns that order on a repeat', function (string $policy, string $status) {
+    config(['lunar.stripe.policy' => $policy]);
+    $cart = CartBuilder::build();
+    StripeFake::forCart($cart, ['id' => 'PI_CAPTURE', 'status' => $status]);
+    (new StripePaymentType)->createIntent($cart->calculate());
+    $draft = $cart->createOrder();
+
+    $first = (new StripePaymentType)->cart($cart)->withData(['reference' => 'PI_CAPTURE'])->authorize();
+    $second = (new StripePaymentType)->cart($cart->refresh())->withData(['reference' => 'PI_CAPTURE'])->authorize();
+
+    expect($first->message)->toBeEmpty()
+        ->and($first->success)->toBeTrue()
+        ->and($first->orderId)->toBe($draft->id)
+        ->and($second->success)->toBeTrue()
+        ->and($second->orderId)->toBe($draft->id);
+})->with([
+    'automatic policy' => ['automatic', 'succeeded'],
+    'manual policy' => ['manual', 'requires_capture'],
+]);
+
+it('does not place an intent that has been partly refunded', function () {
+    $cart = CartBuilder::build();
+    StripeFake::forCart($cart, ['amount_refunded' => 100]);
+
+    $response = (new StripePaymentType)->cart($cart)->withData(['reference' => 'PI_CAPTURE'])->authorize();
+
+    expect($response->success)->toBeFalse()
+        ->and($response->message)->toBe('Payment intent amount does not match order total')
+        ->and($cart->refresh()->completedOrder)->toBeNull();
+});
+
+it('places a hold after captureHold() has captured it', function () {
+    // captureHold() records the row as succeeded; placement must still run.
+    $cart = CartBuilder::build();
+    $cart->paymentIntents()->create(['intent_id' => 'PI_HOLD', 'status' => 'requires_capture', 'flavour' => 'hold']);
+    $draft = $cart->createOrder();
+    StripeFake::forCart($cart);
+
+    (new StripePaymentType)->captureHold($cart, 'PI_HOLD', $cart->total);
+    $statusAfterCapture = $cart->paymentIntents()->first()->status;
+
+    $response = (new StripePaymentType)->cart($cart)->withData(['reference' => 'PI_HOLD'])->authorize();
+
+    expect($statusAfterCapture)->toBe('succeeded')
+        ->and($response->success)->toBeTrue()
+        ->and($response->orderId)->toBe($draft->id);
+});
+
+it('refuses to place another cart\'s captured hold', function () {
+    $owner = CartBuilder::build();
+    $owner->paymentIntents()->create(['intent_id' => 'PI_HOLD', 'status' => 'requires_capture', 'flavour' => 'hold']);
+    $ownerDraft = $owner->createOrder();
+    StripeFake::forCart($owner);
+    (new StripePaymentType)->captureHold($owner, 'PI_HOLD', $owner->total);
+
+    $other = Cart::factory()->create(['currency_id' => $owner->currency_id]);
+    $otherDraft = Order::factory()->create(['cart_id' => $other->id, 'placed_at' => null]);
+
+    $stolen = (new StripePaymentType)->cart($other)->withData(['reference' => 'PI_HOLD'])->authorize();
+    $placed = (new StripePaymentType)->cart($owner)->withData(['reference' => 'PI_HOLD'])->authorize();
+
+    expect($stolen->success)->toBeFalse()
+        ->and($stolen->message)->toBe('Payment intent belongs to another cart')
+        ->and($otherDraft->refresh()->placed_at)->toBeNull()
+        ->and($placed->success)->toBeTrue()
+        ->and($placed->orderId)->toBe($ownerDraft->id);
+});
+
+it('leaves the intent retryable when listing its charges fails, so a retry places the order', function () {
+    $cart = CartBuilder::build();
+    $mock = StripeFake::forCart($cart);
+
+    // The first charges list fails the way stripe-php reports a dropped
+    // connection; every other request goes to the usual fake.
+    $flaky = new class($mock) implements ClientInterface
+    {
+        public bool $failed = false;
+
+        public function __construct(private MockClient $inner) {}
+
+        public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1')
+        {
+            if (! $this->failed && $method === 'get' && str_ends_with((string) parse_url($absUrl, PHP_URL_PATH), '/v1/charges')) {
+                $this->failed = true;
+
+                throw new ApiConnectionException('Could not connect to Stripe (Operation timed out).');
+            }
+
+            return $this->inner->request($method, $absUrl, $headers, $params, $hasFile, $apiMode);
+        }
+    };
+
+    ApiRequestor::setHttpClient($flaky);
+
+    expect(fn () => (new StripePaymentType)->cart($cart)->withData(['payment_intent' => 'PI_CAPTURE'])->authorize())
+        ->toThrow(ApiConnectionException::class);
+
+    $row = StripePaymentIntent::where('intent_id', 'PI_CAPTURE')->first();
+
+    // Neither processed nor marked as processing, so the webhook dispatches
+    // its retry and a repeat authorize() is not refused.
+    expect($flaky->failed)->toBeTrue()
+        ->and($row->processed_at)->toBeNull()
+        ->and($row->processing_at)->toBeNull()
+        ->and($cart->refresh()->draftOrder->placed_at)->toBeNull();
+
+    $retry = (new StripePaymentType)->cart($cart->refresh())->withData(['payment_intent' => 'PI_CAPTURE'])->authorize();
+
+    expect($retry->success)->toBeTrue()
+        ->and($cart->refresh()->completedOrder->placed_at)->not()->toBeNull();
 });

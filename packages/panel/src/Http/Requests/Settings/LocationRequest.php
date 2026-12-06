@@ -5,11 +5,21 @@ namespace Lunar\Panel\Http\Requests\Settings;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Lunar\Core\Models\Country;
 use Lunar\Core\Models\Location;
+use Lunar\Panel\Http\Requests\Concerns\ValidatesFormSlices;
 
 /** Shared by the location store and update endpoints, whose rules are identical bar the handle unique scope. */
 class LocationRequest extends FormRequest
 {
+    use ValidatesFormSlices;
+
+    /** Sent by the edit page only; the create dialog leaves the address empty. */
+    public const ADDRESS_FIELDS = ['line_one', 'line_two', 'line_three', 'city', 'state', 'postcode', 'country_id', 'contact_phone'];
+
+    /** @var class-string<Location> */
+    protected string $sliceModel = Location::class;
+
     /** Handles are stored slugged, so normalise first and validate the stored form. */
     protected function prepareForValidation(): void
     {
@@ -34,12 +44,21 @@ class LocationRequest extends FormRequest
                 Rule::unique(Location::class, 'handle')->ignore($location?->id),
             ],
             'default' => ['sometimes', 'boolean'],
+            'accepts_pickup' => ['sometimes', 'boolean'],
+            'line_one' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'line_two' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'line_three' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'city' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'state' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'postcode' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'country_id' => ['sometimes', 'nullable', 'integer', Rule::exists(Country::class, 'id')],
+            'contact_phone' => ['sometimes', 'nullable', 'string', 'max:255'],
         ];
     }
 
     /**
-     * The validated input shaped for the location actions: the default flag
-     * omitted when absent so an update leaves it untouched.
+     * The validated input shaped for the location actions: the default and
+     * pickup flags omitted when absent so an update leaves them untouched.
      *
      * @return array<string, mixed>
      */
@@ -52,8 +71,12 @@ class LocationRequest extends FormRequest
             'handle' => $validated['handle'],
         ];
 
-        if (array_key_exists('default', $validated)) {
-            $attributes['default'] = (bool) $validated['default'];
+        $attributes += array_intersect_key($validated, array_flip(self::ADDRESS_FIELDS));
+
+        foreach (['default', 'accepts_pickup'] as $flag) {
+            if (array_key_exists($flag, $validated)) {
+                $attributes[$flag] = (bool) $validated[$flag];
+            }
         }
 
         return $attributes;

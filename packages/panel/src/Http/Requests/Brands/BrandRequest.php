@@ -8,10 +8,16 @@ use Lunar\Core\Models\Brand;
 use Lunar\Core\Models\Collection;
 use Lunar\Core\States\Brand\Active;
 use Lunar\Core\States\Brand\Draft;
+use Lunar\Panel\Http\Requests\Concerns\ValidatesFormSlices;
 
 /** Shared by the brand store and update endpoints, whose rules are identical. */
 class BrandRequest extends FormRequest
 {
+    use ValidatesFormSlices;
+
+    /** @var class-string<Brand> */
+    protected string $sliceModel = Brand::class;
+
     /**
      * @return array<string, array<int, mixed>>
      */
@@ -52,6 +58,26 @@ class BrandRequest extends FormRequest
             'description.*' => ['nullable', 'string', 'max:65535'],
             'collection_ids' => ['nullable', 'array'],
             'collection_ids.*' => ['integer', Rule::exists((new Collection)->getTable(), 'id')],
+        ];
+    }
+
+    /**
+     * Field names for validation messages, matching the brand page's.
+     *
+     * @return array<string, string>
+     */
+    public function attributes(): array
+    {
+        return [
+            'name' => __('panel::brands.field_name'),
+            'handle' => __('panel::brands.field_handle'),
+            'status' => __('panel::brands.field_status'),
+            'short_description' => __('panel::brands.field_short_description'),
+            'short_description.*' => __('panel::brands.field_short_description'),
+            'description' => __('panel::brands.field_description'),
+            'description.*' => __('panel::brands.field_description'),
+            'collection_ids' => __('panel::brands.side_collections'),
+            'collection_ids.*' => __('panel::brands.side_collections'),
         ];
     }
 

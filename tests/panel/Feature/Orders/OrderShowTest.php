@@ -2,6 +2,7 @@
 
 use Inertia\Testing\AssertableInertia as Assert;
 use Lunar\Core\DataObjects\PriceValue;
+use Lunar\Core\Enums\PaymentTerms;
 use Lunar\Core\Models\Currency;
 use Lunar\Core\Models\Fulfilment;
 use Lunar\Core\Models\FulfilmentLine;
@@ -9,11 +10,13 @@ use Lunar\Core\Models\Language;
 use Lunar\Core\Models\Location;
 use Lunar\Core\Models\Order;
 use Lunar\Core\Models\OrderLine;
+use Lunar\Core\Models\ProductVariant;
 use Lunar\Core\Models\RefundLine;
 use Lunar\Core\Models\Staff;
 use Lunar\Core\Models\Tag;
 use Lunar\Core\Models\Transaction;
 use Lunar\Core\States\Order\Payment\Paid;
+use Lunar\Core\States\Order\Payment\Pending;
 use Lunar\Core\ValueObjects\Cart\ShippingBreakdown;
 use Lunar\Core\ValueObjects\Cart\ShippingBreakdownItem;
 use Lunar\Tests\Panel\TestCase;
@@ -90,6 +93,11 @@ it('renders the order view with shaped props', function () {
             // Pending shipping parcel: in-progress (transition) + shipped (ship).
             ->has('fulfilments.0.transitions', 2)
             ->where('fulfilments.0.transitions.1.via', 'ship')
+            // A shipped email is registered, so the ship transition offers the notify toggle.
+            ->where('fulfilments.0.transitions.1.notify', true)
+            ->where('fulfilments.0.transitions.0.notify', false)
+            ->has('notifications', 6)
+            ->where('notifications.order-confirmation', 'Order confirmation')
             // One unit allocated — nothing to split; nothing to merge into.
             ->where('fulfilments.0.can.split', false)
             ->where('fulfilments.0.can.merge', false)
@@ -190,6 +198,51 @@ it('flags a refund-due settlement when settled money exceeds the total', functio
             ->component('orders/Show')
             ->where('settlement.status', 'refund_due')
             ->where('settlement.variance', '£20.00')
+        );
+});
+
+it('keeps a fully refunded order balanced, not outstanding', function () {
+    $this->actingAs(Staff::factory()->create(['admin' => true]), 'staff');
+
+    $order = Order::factory()->placed()->create(['total' => 10000]);
+    Transaction::factory()->for($order)->create(['type' => 'capture', 'success' => true, 'amount' => 10000]);
+    Transaction::factory()->for($order)->create(['type' => 'refund', 'success' => true, 'amount' => 10000]);
+
+    $this->get(route('panel.orders.show', $order))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('orders/Show')
+            ->where('settlement.status', 'balanced')
+            ->where('settlement.variance', null)
+        );
+});
+
+it('keeps a partly refunded order balanced, not outstanding', function () {
+    $this->actingAs(Staff::factory()->create(['admin' => true]), 'staff');
+
+    $order = Order::factory()->placed()->create(['total' => 10000]);
+    Transaction::factory()->for($order)->create(['type' => 'capture', 'success' => true, 'amount' => 10000]);
+    Transaction::factory()->for($order)->create(['type' => 'refund', 'success' => true, 'amount' => 2500]);
+
+    $this->get(route('panel.orders.show', $order))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('orders/Show')
+            ->where('settlement.status', 'balanced')
+            ->where('settlement.refunded', '£25.00')
+        );
+});
+
+it('still flags an under-captured order as outstanding after a refund', function () {
+    $this->actingAs(Staff::factory()->create(['admin' => true]), 'staff');
+
+    $order = Order::factory()->placed()->create(['total' => 10000]);
+    Transaction::factory()->for($order)->create(['type' => 'capture', 'success' => true, 'amount' => 6000]);
+    Transaction::factory()->for($order)->create(['type' => 'refund', 'success' => true, 'amount' => 1000]);
+
+    $this->get(route('panel.orders.show', $order))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('orders/Show')
+            ->where('settlement.status', 'outstanding')
+            ->where('settlement.variance', '£40.00')
         );
 });
 
@@ -341,4 +394,303 @@ it('forbids staff without the manage-orders permission', function () {
     $this->actingAs(Staff::factory()->create(['admin' => false]), 'staff');
 
     $this->get(route('panel.orders.show', $order))->assertForbidden();
+});
+
+it('shows the pickup location the customer chose before fulfilments exist', function () {
+    $this->actingAs(Staff::factory()->create(['admin' => true]), 'staff');
+
+    $counter = Location::factory()->create([
+        'name' => 'Dartford',
+        'line_one' => '1 High Street',
+        'city' => 'Dartford',
+        'postcode' => 'DA2 6EP',
+    ]);
+    $order = Order::factory()->placed()->create(['pickup_location_id' => $counter->id]);
+    OrderLine::factory()->for($order)->create([
+        'type' => 'shipping',
+        'description' => 'Click & collect',
+        'identifier' => 'collection',
+        'unit_price' => 0,
+        'total' => 0,
+    ]);
+
+    $this->get(route('panel.orders.show', $order))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('shippingOption.pickup', true)
+            ->where('delivers', false)
+            ->where('pickupLocation.id', $counter->id)
+            ->where('pickupLocation.name', 'Dartford')
+            ->where('pickupLocation.lines', ['1 High Street', 'Dartford', 'DA2 6EP']));
+});
+
+it('shows the pickup fulfilment location over the chosen one', function () {
+    $this->actingAs(Staff::factory()->create(['admin' => true]), 'staff');
+
+    $chosen = Location::factory()->create(['name' => 'Dartford']);
+    $moved = Location::factory()->create(['name' => 'Gravesend']);
+    $order = Order::factory()->placed()->create(['pickup_location_id' => $chosen->id]);
+    Fulfilment::factory()->for($order)->pickup()->create(['state' => 'pending', 'location_id' => $moved->id]);
+
+    $this->get(route('panel.orders.show', $order))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('pickupLocation.name', 'Gravesend')
+            ->where('delivers', false));
+});
+
+it('shows both the pickup location and the shipping address on a mixed order', function () {
+    $this->actingAs(Staff::factory()->create(['admin' => true]), 'staff');
+
+    $counter = Location::factory()->create(['name' => 'Dartford']);
+    $order = Order::factory()->placed()->create(['pickup_location_id' => $counter->id]);
+    $order->addresses()->create(['type' => 'shipping', 'first_name' => 'Ada', 'line_one' => '1 Road', 'city' => 'London']);
+    Fulfilment::factory()->for($order)->pickup()->create(['state' => 'pending', 'location_id' => $counter->id]);
+    Fulfilment::factory()->for($order)->create(['method' => 'shipping', 'state' => 'pending']);
+    OrderLine::factory()->for($order)->create([
+        'type' => 'shipping',
+        'description' => 'Standard Delivery',
+        'identifier' => 'standard',
+        'unit_price' => 500,
+        'total' => 500,
+    ]);
+
+    $this->get(route('panel.orders.show', $order))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('shippingOption.pickup', false)
+            ->where('delivers', true)
+            ->where('pickupLocation.name', 'Dartford')
+            ->where('shippingAddress.city', 'London'));
+});
+
+it('marks a courier order as not a pickup', function () {
+    $this->actingAs(Staff::factory()->create(['admin' => true]), 'staff');
+
+    $order = Order::factory()->placed()->create();
+    OrderLine::factory()->for($order)->create([
+        'type' => 'shipping',
+        'description' => 'Standard Delivery',
+        'identifier' => 'standard',
+        'unit_price' => 500,
+        'total' => 500,
+    ]);
+
+    $this->get(route('panel.orders.show', $order))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('shippingOption.pickup', false)
+            ->where('delivers', true)
+            ->where('pickupLocation', null));
+});
+
+it('offers the other methods an outstanding fulfilment can change to', function () {
+    $this->actingAs(Staff::factory()->create(['admin' => true]), 'staff');
+
+    $warehouse = Location::factory()->acceptsPickup()->create(['default' => true]);
+    $order = Order::factory()->placed()->create();
+    $line = OrderLine::factory()->for($order)->create(['type' => 'physical', 'quantity' => 1]);
+    $pending = $order->createFulfilment([$line->id => 1], ['method' => 'shipping']);
+
+    $this->get(route('panel.orders.show', $order))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('fulfilments.0.change_methods', 1)
+            ->where('fulfilments.0.change_methods.0.key', 'pickup')
+            ->where('fulfilments.0.change_methods.0.requires_delivery', false)
+            ->where('fulfilments.0.change_methods.0.location_id', $warehouse->id)
+            ->where('fulfilments.0.urls.method', route('panel.orders.fulfilments.method.update', [$order, $pending])));
+});
+
+it('starts a change to pickup at the default pickup location once the chosen one stops accepting pickup', function () {
+    $this->actingAs(Staff::factory()->create(['admin' => true]), 'staff');
+
+    Location::factory()->create(['default' => true, 'name' => 'Warehouse']);
+    $closed = Location::factory()->create(['name' => 'Dartford']);
+    $counter = Location::factory()->acceptsPickup()->create(['name' => 'Gravesend']);
+    $order = Order::factory()->placed()->create(['pickup_location_id' => $closed->id]);
+    $line = OrderLine::factory()->for($order)->create(['type' => 'physical', 'quantity' => 1]);
+    $order->createFulfilment([$line->id => 1], ['method' => 'shipping']);
+
+    $this->get(route('panel.orders.show', $order))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('fulfilments.0.change_methods.0.key', 'pickup')
+            ->where('fulfilments.0.change_methods.0.location_id', $counter->id)
+            ->where('locations', fn ($locations) => collect($locations)->where('accepts_pickup', true)->pluck('id')->all() === [$counter->id]));
+});
+
+it('offers no method change once a fulfilment is handed over', function () {
+    $this->actingAs(Staff::factory()->create(['admin' => true]), 'staff');
+
+    $order = Order::factory()->placed()->create();
+    Fulfilment::factory()->for($order)->shipped()->create();
+
+    $this->get(route('panel.orders.show', $order))
+        ->assertInertia(fn (Assert $page) => $page->where('fulfilments.0.change_methods', []));
+});
+
+it('offers no method a restricted item cannot use', function () {
+    $this->actingAs(Staff::factory()->create(['admin' => true]), 'staff');
+
+    $order = Order::factory()->placed()->create();
+    $variant = ProductVariant::factory()->create(['fulfilment_methods' => ['shipping']]);
+    $line = OrderLine::factory()->for($order)->create([
+        'type' => 'physical',
+        'quantity' => 1,
+        'purchasable_type' => $variant->getMorphClass(),
+        'purchasable_id' => $variant->id,
+    ]);
+    $order->createFulfilment([$line->id => 1], ['method' => 'shipping']);
+
+    $this->get(route('panel.orders.show', $order))
+        ->assertInertia(fn (Assert $page) => $page->where('fulfilments.0.change_methods', []));
+});
+
+it('shows a pending on-account order as on account', function () {
+    $this->actingAs(Staff::factory()->create(['admin' => true]), 'staff');
+
+    $order = Order::factory()->placed()->create([
+        'total' => 10000,
+        'payment_status' => Pending::class,
+        'payment_terms' => PaymentTerms::OnAccount,
+    ]);
+
+    $this->get(route('panel.orders.show', $order))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('orders/Show')
+            ->where('order.awaiting_payment_by_terms', true)
+            ->where('order.payment_terms_note', __('panel::orders.payment_on_account_note'))
+            ->where('actions.can_record_payment', true)
+            ->where('outstanding', 100)
+            ->where('order.payment_status_label', 'On account')
+            ->where('settlement.status', 'balanced')
+            ->where('settlement.captured', null)
+        );
+});
+
+it('reads an on-account order normally once it has been paid', function () {
+    $this->actingAs(Staff::factory()->create(['admin' => true]), 'staff');
+
+    $order = Order::factory()->placed()->create([
+        'total' => 10000,
+        'payment_status' => Paid::class,
+        'payment_terms' => PaymentTerms::OnAccount,
+    ]);
+    Transaction::factory()->for($order)->create(['type' => 'capture', 'success' => true, 'amount' => 10000]);
+
+    $this->get(route('panel.orders.show', $order))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('order.awaiting_payment_by_terms', false)
+            ->where('order.payment_status', 'paid')
+            ->where('order.payment_status_label', 'Paid')
+        );
+});
+
+it('does not treat a pending checkout order as awaiting payment by terms', function () {
+    $this->actingAs(Staff::factory()->create(['admin' => true]), 'staff');
+
+    $order = Order::factory()->placed()->create([
+        'total' => 10000,
+        'payment_status' => Pending::class,
+    ]);
+
+    $this->get(route('panel.orders.show', $order))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('order.awaiting_payment_by_terms', false)
+            ->where('order.payment_status_label', 'Pending')
+            ->where('settlement.status', 'balanced')
+        );
+});
+
+it('sends the customer notes and the internal notes separately', function () {
+    $this->actingAs(Staff::factory()->create(['admin' => true]), 'staff');
+
+    $order = Order::factory()->placed()->create([
+        'notes' => 'Leave with the neighbour',
+        'internal_notes' => 'Handle with care',
+    ]);
+
+    $this->get(route('panel.orders.show', $order))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('orders/Show')
+            ->where('order.notes', 'Leave with the neighbour')
+            ->where('order.internal_notes', 'Handle with care')
+        );
+});
+
+it('nests component lines under their parent and marks them in fulfilments', function () {
+    $this->actingAs(Staff::factory()->create(['admin' => true]), 'staff');
+
+    $order = Order::factory()->placed()->create();
+
+    $parent = OrderLine::factory()->for($order)->create([
+        'type' => 'bundle',
+        'description' => 'Camera starter kit',
+        'requires_shipping' => true,
+        'requires_fulfilment' => false,
+        'quantity' => 1,
+        'unit_price' => 30000,
+        'total' => 30000,
+    ]);
+
+    $component = OrderLine::factory()->for($order)->create([
+        'parent_line_id' => $parent->id,
+        'type' => 'physical',
+        'description' => 'Camera body',
+        'identifier' => 'BODY',
+        'quantity' => 1,
+        'unit_price' => 0,
+        'sub_total' => 0,
+        'tax_total' => 0,
+        'total' => 0,
+    ]);
+
+    $fulfilment = Fulfilment::factory()->for($order)->create();
+    FulfilmentLine::factory()->create(['fulfilment_id' => $fulfilment->id, 'order_line_id' => $component->id, 'quantity' => 1]);
+
+    $this->get(route('panel.orders.show', $order))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('orders/Show')
+            ->where('fulfilments.0.lines.0.order_line_id', $component->id)
+            ->where('fulfilments.0.lines.0.part_of', 'Camera starter kit')
+            // The parent is the customer-facing, non-fulfillable line with its parts nested.
+            ->has('otherLines', 1)
+            ->where('otherLines.0.id', $parent->id)
+            ->has('otherLines.0.components', 1)
+            ->where('otherLines.0.components.0.description', 'Camera body')
+            ->where('otherLines.0.components.0.quantity', 1)
+            // Component lines carry no money, so only the parent can be refunded.
+            ->has('refundableLines', 1)
+            ->where('refundableLines.0.id', $parent->id)
+        );
+});
+
+it('shows a pending pay-on-pickup order with its terms', function () {
+    $this->actingAs(Staff::factory()->create(['admin' => true]), 'staff');
+
+    $order = Order::factory()->placed()->create([
+        'total' => 10000,
+        'payment_status' => Pending::class,
+        'payment_terms' => PaymentTerms::OnPickup,
+    ]);
+
+    $this->get(route('panel.orders.show', $order))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('order.awaiting_payment_by_terms', true)
+            ->where('order.payment_status_label', 'Pay on pickup')
+            ->where('order.payment_terms_note', __('panel::orders.payment_on_pickup_note'))
+        );
+});
+
+it('shows a pending pay-on-delivery order with its terms', function () {
+    $this->actingAs(Staff::factory()->create(['admin' => true]), 'staff');
+
+    $order = Order::factory()->placed()->create([
+        'total' => 10000,
+        'payment_status' => Pending::class,
+        'payment_terms' => PaymentTerms::OnDelivery,
+    ]);
+
+    $this->get(route('panel.orders.show', $order))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('order.awaiting_payment_by_terms', true)
+            ->where('order.payment_status_label', 'Pay on delivery')
+            ->where('order.payment_terms_note', __('panel::orders.payment_on_delivery_note'))
+        );
 });

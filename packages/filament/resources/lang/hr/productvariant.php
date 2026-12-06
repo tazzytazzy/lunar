@@ -8,6 +8,7 @@ return [
         'available' => 'Available',
         'committed' => 'Committed',
         'reserved' => 'Reserved',
+        'incoming' => 'Dolazno',
         'recent_movements' => 'Recent movements',
         'no_movements' => 'No stock movements yet.',
     ],
@@ -55,18 +56,13 @@ return [
         'ean' => [
             'label' => 'UPC/EAN',
         ],
-        'backorder' => [
-            'tooltip' => 'How many units you will accept orders for beyond stock on hand. Used only when Selling Policy allows backorders.',
-            'label' => 'Naručeno unaprijed',
+        'continue_selling' => [
+            'label' => 'Nastavi prodaju kad nema zalihe',
+            'tooltip' => 'Kad je uključeno, ova se varijanta može naručiti bez obzira na zalihu. Kad je isključeno, kupci mogu kupiti samo dostupno.',
         ],
-        'selling_policy' => [
-            'label' => 'Pravila prodaje',
-            'tooltip' => 'Kada se ova varijanta može kupiti. „Na zalihi“ prodaje samo dok ima dostupnih jedinica; „Na zalihi ili naručeno unaprijed“ prodaje i količinu za naručivanje unaprijed; „Uvijek“ potpuno zanemaruje zalihu.',
-            'options' => [
-                'always' => 'Uvijek',
-                'in_stock' => 'Na zalihi',
-                'in_stock_or_on_backorder' => 'Na zalihi ili naručeno unaprijed',
-            ],
+        'sell_against_incoming' => [
+            'label' => 'Prodaja na temelju dolazne zalihe',
+            'tooltip' => 'Dolazna zaliha računa se kao dostupna, pa kupci mogu naručiti jedinice koje očekujete.',
         ],
         'unit_quantity' => [
             'label' => 'Broj komada',
@@ -85,6 +81,11 @@ return [
         ],
         'shippable' => [
             'label' => 'Moguća dostava',
+        ],
+        'fulfilment_methods' => [
+            'label' => 'Načini ispunjenja',
+            'helper_text' => 'Kako se ova varijanta ispunjava. Označavanje fizičkog načina, poput slanja ili preuzimanja, čini je dostavljivom. Ne označite ništa kada se nema što ispuniti, npr. za trenutno preuzimanje datoteke.',
+            'unavailable' => ':methods trenutno nije dostupno pa ga kupci ne mogu odabrati. Odznačite ga ili ga ponovno učinite dostupnim.',
         ],
         'length_value' => [
             'label' => 'Duljina',

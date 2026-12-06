@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
+import { useLeaveGuard } from '../../../composables/useLeaveGuard';
 import { useI18n } from 'vue-i18n';
 import { type BreadcrumbItem } from '../../../components/Breadcrumbs.vue';
 import Button from '../../../components/Button.vue';
@@ -10,6 +11,7 @@ import Section from '../../../components/Section.vue';
 import StatusBadge from '../../../components/StatusBadge.vue';
 import Tooltip from '../../../components/Tooltip.vue';
 import SettingsShell from '../../../layouts/SettingsShell.vue';
+import { firstError } from '../../../lib/formErrors';
 
 type Role = {
     id: number;
@@ -69,6 +71,8 @@ const toggleChild = (parent: PermissionNode, child: PermissionNode): void => {
     }
 };
 
+useLeaveGuard(() => form.isDirty);
+
 const submit = (): void => {
     form.put(props.urls.update, { preserveScroll: true });
 };
@@ -122,6 +126,7 @@ const confirmDestroy = (): void => {
                     </div>
                 </div>
             </div>
+            <div v-if="firstError(form.errors, 'permissions')" class="mt-2 text-[11px] text-danger">{{ firstError(form.errors, 'permissions') }}</div>
         </Section>
     </SettingsShell>
 

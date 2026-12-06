@@ -1,6 +1,7 @@
 <?php
 
 use Lunar\Core\Models\Attribute;
+use Lunar\Core\Models\Channel;
 use Lunar\Core\Models\Collection;
 use Lunar\Core\Models\CollectionGroup;
 use Lunar\Core\Models\CustomerGroup;
@@ -68,7 +69,11 @@ it('commits a draft through the update action', function () {
     ])->assertOk();
 
     $this->postJson(route('panel.products.draft.commit', $this->product), [
-        'data' => [],
+        'data' => [
+            'name' => ['en' => 'Renamed Widget'],
+            'status' => 'published',
+            'tags' => ['SALE'],
+        ],
         'rebase' => [],
     ])->assertOk();
 
@@ -78,6 +83,30 @@ it('commits a draft through the update action', function () {
         ->and((string) $this->product->status)->toBe('published')
         ->and($this->product->tags->pluck('value')->all())->toBe(['SALE'])
         ->and(EditDraft::count())->toBe(0);
+});
+
+it('saves the product once when only its own fields changed', function () {
+    $attribute = Attribute::factory()->modelType('product')->create(['handle' => 'material', 'type' => 'text']);
+    $this->product->productType->attributeMapping()->sync([$attribute->id]);
+    Channel::factory()->create();
+    CustomerGroup::factory()->create();
+
+    $saves = 0;
+    Product::saved(function () use (&$saves): void {
+        $saves++;
+    });
+
+    $this->patchJson(route('panel.products.draft.update', $this->product), [
+        'data' => ['name' => ['en' => 'Renamed Widget']],
+    ])->assertOk();
+
+    $this->postJson(route('panel.products.draft.commit', $this->product), [
+        'data' => ['name' => ['en' => 'Renamed Widget']],
+        'rebase' => [],
+    ])
+        ->assertOk();
+
+    expect($saves)->toBe(1);
 });
 
 it('commits product attribute values into attribute data', function () {
@@ -93,7 +122,7 @@ it('commits product attribute values into attribute data', function () {
     ])->assertOk();
 
     $this->postJson(route('panel.products.draft.commit', $this->product), [
-        'data' => [],
+        'data' => ['attribute:material' => 'Titanium'],
         'rebase' => [],
     ])->assertOk();
 
@@ -116,7 +145,15 @@ it('commits drafted availability rows including the purchasable flag', function 
     ])->assertOk();
 
     $this->postJson(route('panel.products.draft.commit', $this->product), [
-        'data' => [],
+        'data' => [
+            "customer_group:{$group->id}" => [
+                'enabled' => true,
+                'visible' => true,
+                'purchasable' => false,
+                'starts_at' => null,
+                'ends_at' => null,
+            ],
+        ],
         'rebase' => [],
     ])->assertOk();
 
@@ -134,12 +171,19 @@ it('commits simple-shape variant fields through the variant action', function ()
             'variant:sku' => 'WID-NEW',
             'variant:shippable' => false,
             'variant:min_quantity' => 4,
-            'variant:selling_policy' => 'in_stock',
+            'variant:continue_selling' => false,
+            'variant:sell_against_incoming' => true,
         ],
     ])->assertOk();
 
     $this->postJson(route('panel.products.draft.commit', $this->product), [
-        'data' => [],
+        'data' => [
+            'variant:sku' => 'WID-NEW',
+            'variant:shippable' => false,
+            'variant:min_quantity' => 4,
+            'variant:continue_selling' => false,
+            'variant:sell_against_incoming' => true,
+        ],
         'rebase' => [],
     ])->assertOk();
 
@@ -148,7 +192,23 @@ it('commits simple-shape variant fields through the variant action', function ()
     expect($variant->sku)->toBe('WID-NEW')
         ->and($variant->shippable)->toBeFalse()
         ->and($variant->min_quantity)->toBe(4)
-        ->and($variant->selling_policy->value)->toBe('in_stock');
+        ->and($variant->continue_selling)->toBeFalse()
+        ->and($variant->sell_against_incoming)->toBeTrue();
+});
+
+it('drafts and commits the sole variant allowed fulfilment methods', function () {
+    $variant = $this->product->variants()->sole();
+
+    $this->patchJson(route('panel.products.draft.update', $this->product), [
+        'data' => ['variant:fulfilment_methods' => ['pickup']],
+    ])->assertOk();
+
+    $this->postJson(route('panel.products.draft.commit', $this->product), [
+        'data' => ['variant:fulfilment_methods' => ['pickup']],
+        'rebase' => [],
+    ])->assertOk();
+
+    expect($variant->refresh()->fulfilment_methods)->toBe(['pickup']);
 });
 
 it('refuses variant fields while the product has several variants', function () {
@@ -159,7 +219,7 @@ it('refuses variant fields while the product has several variants', function () 
     ])->assertOk();
 
     $this->postJson(route('panel.products.draft.commit', $this->product), [
-        'data' => [],
+        'data' => ['variant:sku' => 'NOPE'],
         'rebase' => [],
     ])->assertUnprocessable();
 });
@@ -173,7 +233,7 @@ it('detects a field conflict on commit', function () {
     $this->product->update(['name' => collect(['en' => 'Theirs'])]);
 
     $this->postJson(route('panel.products.draft.commit', $this->product), [
-        'data' => [],
+        'data' => ['name' => ['en' => 'Mine']],
         'rebase' => [],
     ])->assertConflict();
 });

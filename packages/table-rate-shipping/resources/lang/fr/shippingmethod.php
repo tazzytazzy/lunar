@@ -45,8 +45,12 @@ return [
             'label' => 'Type',
             'options' => [
                 'ship-by' => 'Standard',
-                'collection' => 'Collecte',
+                'pickup' => 'Retrait',
             ],
+        ],
+        'pickup_location' => [
+            'label' => 'Point de retrait',
+            'helper_text' => 'Laissez vide pour utiliser l\'emplacement par défaut.',
         ],
         'stock_available' => [
             'label' => 'Le stock de tous les articles du panier doit être disponible',
@@ -73,7 +77,7 @@ return [
             'label' => 'Type',
             'options' => [
                 'ship-by' => 'Standard',
-                'collection' => 'Collecte',
+                'pickup' => 'Retrait',
             ],
         ],
     ],

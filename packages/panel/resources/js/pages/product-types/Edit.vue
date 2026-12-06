@@ -9,6 +9,7 @@ import Breadcrumbs, { type BreadcrumbItem } from '../../components/Breadcrumbs.v
 import Button from '../../components/Button.vue';
 import ConfirmDialog from '../../components/ConfirmDialog.vue';
 import DraftActions from '../../components/DraftActions.vue';
+import DraftRestoredBanner from '../../components/DraftRestoredBanner.vue';
 import DraftConflictDialog from '../../components/DraftConflictDialog.vue';
 import FieldLabel from '../../components/FieldLabel.vue';
 import Icon from '../../components/Icon.vue';
@@ -19,6 +20,7 @@ import PageZone from '../../components/PageZone.vue';
 import Section from '../../components/Section.vue';
 import Select from '../../components/Select.vue';
 import SideCard from '../../components/SideCard.vue';
+import StickySidebar from '../../components/StickySidebar.vue';
 import StatusBadge from '../../components/StatusBadge.vue';
 import StatusSegmentedControl from '../../components/StatusSegmentedControl.vue';
 import Textarea from '../../components/Textarea.vue';
@@ -192,6 +194,7 @@ const timelineEvents = computed(() =>
             </PageHeader>
 
             <div class="px-4 sm:px-5 lg:px-7 max-w-[1400px] w-full mx-auto pt-5 pb-7">
+                <DraftRestoredBanner :form="draftForm" />
                 <PageZone region="main" position="before" :product-type="productType" />
 
                 <div class="flex flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -251,7 +254,7 @@ const timelineEvents = computed(() =>
 
                     <!-- Sidebar -->
                     <aside>
-                        <div class="lg:sticky lg:top-[60px] flex flex-col gap-4">
+                        <StickySidebar class="flex flex-col gap-4">
                             <SideCard :title="t('product-types.side_status')">
                                 <StatusSegmentedControl v-model="details.status" :options="statusOptions" />
                                 <div class="text-[11.5px] text-ink-500 mt-2.5">
@@ -291,7 +294,7 @@ const timelineEvents = computed(() =>
                             </SideCard>
 
                             <PageZone region="sidebar" position="after" :product-type="productType" />
-                        </div>
+                        </StickySidebar>
                     </aside>
                 </div>
             </div>
@@ -309,6 +312,7 @@ const timelineEvents = computed(() =>
                 v-model:open="conflictOpen"
                 :conflicts="draftConflicts"
                 :busy="draftCommitting"
+                :errors="detailsErrors"
                 @resolve="onResolveConflicts"
             />
         </div>

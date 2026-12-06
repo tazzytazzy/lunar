@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { router, useForm } from '@inertiajs/vue3';
+import { router } from '@inertiajs/vue3';
+import { usePanelForm } from '../../../composables/usePanelForm';
+import { useLeaveGuard } from '../../../composables/useLeaveGuard';
 import { useI18n } from 'vue-i18n';
 import { type BreadcrumbItem } from '../../../components/Breadcrumbs.vue';
 import Button from '../../../components/Button.vue';
@@ -14,6 +16,7 @@ import TextInput from '../../../components/TextInput.vue';
 import Toggle from '../../../components/Toggle.vue';
 import Tooltip from '../../../components/Tooltip.vue';
 import SettingsShell from '../../../layouts/SettingsShell.vue';
+import { firstError } from '../../../lib/formErrors';
 
 type Region = {
     id: number;
@@ -51,7 +54,7 @@ const breadcrumbs = computed<BreadcrumbItem[]>(() => [
 ]);
 
 // prices_inc_tax is tri-state; '' means "inherit the global default".
-const form = useForm({
+const form = usePanelForm({
     name: props.region.name,
     handle: props.region.handle,
     channel_id: props.region.channel_id,
@@ -62,6 +65,8 @@ const form = useForm({
     default: props.region.default,
     countries: [...props.region.countries],
 });
+
+useLeaveGuard(() => form.isDirty);
 
 const submit = (): void => {
     form.transform((data) => ({
@@ -119,18 +124,21 @@ const confirmDestroy = (): void => {
                     <Select v-model="form.channel_id">
                         <option v-for="channel in channels" :key="channel.id" :value="channel.id">{{ channel.name }}</option>
                     </Select>
+                    <div v-if="form.errors.channel_id" class="mt-1 text-[11px] text-danger">{{ form.errors.channel_id }}</div>
                 </div>
                 <div>
                     <FieldLabel required>{{ t('regions.field_currency') }}</FieldLabel>
                     <Select v-model="form.currency_id">
                         <option v-for="currency in currencies" :key="currency.id" :value="currency.id">{{ currency.code }} — {{ currency.name }}</option>
                     </Select>
+                    <div v-if="form.errors.currency_id" class="mt-1 text-[11px] text-danger">{{ form.errors.currency_id }}</div>
                 </div>
                 <div>
                     <FieldLabel required>{{ t('regions.field_language') }}</FieldLabel>
                     <Select v-model="form.language_id">
                         <option v-for="language in languages" :key="language.id" :value="language.id">{{ language.code }} — {{ language.name }}</option>
                     </Select>
+                    <div v-if="form.errors.language_id" class="mt-1 text-[11px] text-danger">{{ form.errors.language_id }}</div>
                 </div>
                 <div>
                     <FieldLabel>{{ t('regions.field_tax_zone') }}</FieldLabel>
@@ -138,6 +146,7 @@ const confirmDestroy = (): void => {
                         <option :value="null">{{ t('regions.no_tax_zone') }}</option>
                         <option v-for="taxZone in taxZones" :key="taxZone.id" :value="taxZone.id">{{ taxZone.name }}</option>
                     </Select>
+                    <div v-if="form.errors.tax_zone_id" class="mt-1 text-[11px] text-danger">{{ form.errors.tax_zone_id }}</div>
                 </div>
                 <div>
                     <FieldLabel :hint="t('regions.price_display_hint')">{{ t('regions.field_price_display') }}</FieldLabel>
@@ -175,6 +184,7 @@ const confirmDestroy = (): void => {
 
             <div class="max-w-[340px]">
                 <Combobox :options="availableCountries" :placeholder="t('regions.add_country_placeholder')" @change="addCountry" />
+                <div v-if="firstError(form.errors, 'countries')" class="mt-1 text-[11px] text-danger">{{ firstError(form.errors, 'countries') }}</div>
             </div>
         </Section>
 

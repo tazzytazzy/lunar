@@ -191,6 +191,9 @@ return [
         'shipping_address' => [
             'label' => 'عنوان الشحن',
         ],
+        'pickup_location' => [
+            'label' => 'موقع الاستلام',
+        ],
         'billing_address' => [
             'label' => 'عنوان الفاتورة',
         ],
@@ -295,7 +298,7 @@ return [
             'shipped_at' => 'تاريخ الشحن',
             'handed_over' => [
                 'shipping' => 'تاريخ الشحن',
-                'collection' => 'تاريخ الاستلام',
+                'pickup' => 'تاريخ الاستلام',
                 'digital' => 'تاريخ التوفير',
             ],
             'handed_over_default' => 'تاريخ التنفيذ',
@@ -339,7 +342,7 @@ return [
                 'label' => 'وضع علامة كمنفّذة',
                 'modal_heading' => 'وضع علامة على عملية التنفيذ كمنفّذة',
                 'labels' => [
-                    'collection' => 'وضع علامة كمستلَمة',
+                    'pickup' => 'وضع علامة كمستلَمة',
                 ],
                 'notification' => [
                     'success' => 'تم وضع علامة على عملية التنفيذ كمنفّذة.',
@@ -362,6 +365,14 @@ return [
                 'notification' => [
                     'success' => 'تم تحديث موقع عملية التنفيذ.',
                     'error' => 'تعذّر تغيير موقع عملية التنفيذ.',
+                ],
+            ],
+            'change_method' => [
+                'label' => 'التغيير إلى :method',
+                'address_hint' => 'لا يحتوي هذا الطلب على عنوان شحن. أدخل العنوان الذي ستُرسل إليه هذه العناصر.',
+                'notification' => [
+                    'success' => 'تم تغيير طريقة التنفيذ.',
+                    'error' => 'تعذّر تغيير طريقة التنفيذ.',
                 ],
             ],
             'return' => [

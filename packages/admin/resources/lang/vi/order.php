@@ -191,6 +191,9 @@ return [
         'shipping_address' => [
             'label' => 'Địa chỉ giao hàng',
         ],
+        'pickup_location' => [
+            'label' => 'Địa điểm nhận hàng',
+        ],
         'billing_address' => [
             'label' => 'Địa chỉ thanh toán',
         ],
@@ -295,7 +298,7 @@ return [
             'shipped_at' => 'Thời điểm giao',
             'handed_over' => [
                 'shipping' => 'Thời điểm giao',
-                'collection' => 'Thời điểm nhận',
+                'pickup' => 'Thời điểm nhận',
                 'digital' => 'Thời điểm cung cấp',
             ],
             'handed_over_default' => 'Thời điểm hoàn thành',
@@ -339,7 +342,7 @@ return [
                 'label' => 'Đánh dấu đã hoàn thành',
                 'modal_heading' => 'Đánh dấu đơn giao hàng là đã hoàn thành',
                 'labels' => [
-                    'collection' => 'Đánh dấu đã nhận',
+                    'pickup' => 'Đánh dấu đã nhận',
                 ],
                 'notification' => [
                     'success' => 'Đã đánh dấu đơn giao hàng là đã hoàn thành.',
@@ -362,6 +365,14 @@ return [
                 'notification' => [
                     'success' => 'Đã cập nhật địa điểm đơn giao hàng.',
                     'error' => 'Không thể đổi địa điểm đơn giao hàng.',
+                ],
+            ],
+            'change_method' => [
+                'label' => 'Đổi sang :method',
+                'address_hint' => 'Đơn hàng này chưa có địa chỉ giao hàng. Nhập địa chỉ để gửi các mặt hàng này.',
+                'notification' => [
+                    'success' => 'Đã đổi phương thức thực hiện đơn.',
+                    'error' => 'Không thể đổi phương thức thực hiện đơn.',
                 ],
             ],
             'return' => [

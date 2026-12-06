@@ -8,15 +8,18 @@ import Breadcrumbs, { type BreadcrumbItem } from '../../components/Breadcrumbs.v
 import Button from '../../components/Button.vue';
 import ConfirmDialog from '../../components/ConfirmDialog.vue';
 import DraftActions from '../../components/DraftActions.vue';
-import DraftConflictDialog from '../../components/DraftConflictDialog.vue';
+import DraftRestoredBanner from '../../components/DraftRestoredBanner.vue';
+import DraftConflictDialog, { type ConflictField } from '../../components/DraftConflictDialog.vue';
 import Icon from '../../components/Icon.vue';
 import IdentifiersCard from '../../components/IdentifiersCard.vue';
 import InventoryCard, { type StockAggregate, type StockLevelRow } from '../../components/InventoryCard.vue';
 import PageHeader from '../../components/PageHeader.vue';
 import PageZone from '../../components/PageZone.vue';
-import PricingEditor, { type CurrencyOption, type PriceRow } from '../../components/PricingEditor.vue';
+import PricingEditor, { type CurrencyOption } from '../../components/PricingEditor.vue';
+import { priceConflictField } from '../../components/pricing';
 import ShippingCard from '../../components/ShippingCard.vue';
 import SideCard from '../../components/SideCard.vue';
+import StickySidebar from '../../components/StickySidebar.vue';
 import StatusBadge from '../../components/StatusBadge.vue';
 import TaxCard from '../../components/TaxCard.vue';
 import Toggle from '../../components/Toggle.vue';
@@ -47,7 +50,6 @@ const props = defineProps<{
         total: number;
         prev_url: string | null;
         next_url: string | null;
-        prices: PriceRow[];
         stock: { aggregate: StockAggregate; levels: StockLevelRow[] };
     };
     variantValues: Record<string, unknown>;
@@ -59,19 +61,18 @@ const props = defineProps<{
     customerGroups: { id: number; name: string }[];
     taxClasses: { id: number; name: string }[];
     measurements: { length: string[]; weight: string[] };
+    fulfilmentMethods: { key: string; label: string; physical: boolean; available: boolean }[];
     activities: ActivityEntry[];
     canDelete: boolean;
     deleteBlockedReason: 'order_history' | 'last_variant' | null;
     urls: {
         productEdit: string;
         activityLog: string;
-        update: string;
         destroy: string;
         draft: string;
         draftCommit: string;
-        pricesStore: string;
         stockAdjust: string;
-        mediaSync: string;
+        stockIncoming: string | null;
     };
 }>();
 
@@ -111,6 +112,12 @@ const conflictOpen = computed({
 const onResolveConflicts = (resolutions: Record<string, unknown>, rebase: Record<string, unknown>): void => {
     void resolveDraft(resolutions, rebase);
 };
+
+// The conflict dialog shows the tax class by name and price lists as money.
+const conflictField = (key: string): ConflictField | undefined =>
+    key === 'tax_class_id'
+        ? { options: props.taxClasses.map((taxClass) => ({ value: taxClass.id, label: taxClass.name })) }
+        : priceConflictField(key, 'price:', props.currencies, props.customerGroups, t);
 
 const enabled = computed(() => Boolean(details.enabled));
 
@@ -210,32 +217,32 @@ const timelineEvents = computed(() =>
             </PageHeader>
 
             <div class="px-4 sm:px-5 lg:px-7 max-w-[1400px] w-full mx-auto pt-5 pb-7">
+                <DraftRestoredBanner :form="draftForm" />
                 <PageZone region="main" position="before" :variant="variant" />
 
                 <div class="flex flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,1fr)_320px]">
                     <div class="min-w-0">
                         <PricingEditor
-                            :prices="variant.prices"
                             :currencies="currencies"
                             :customer-groups="customerGroups"
-                            :store-url="urls.pricesStore"
                         />
 
                         <VariantMediaPicker
                             :pool="mediaPool"
-                            :sync-url="urls.mediaSync"
                         />
 
                         <InventoryCard
                             :values="details"
                             :stock="variant.stock"
                             :adjust-url="urls.stockAdjust"
+                            :incoming-url="urls.stockIncoming"
                             :errors="detailsErrors"
                         />
 
                         <ShippingCard
                             :values="details"
                             :measurements="measurements"
+                            :fulfilment-methods="fulfilmentMethods"
                             :errors="detailsErrors"
                         />
 
@@ -264,7 +271,7 @@ const timelineEvents = computed(() =>
 
                     <!-- Sidebar -->
                     <aside>
-                        <div class="lg:sticky lg:top-[60px] flex flex-col gap-4">
+                        <StickySidebar class="flex flex-col gap-4">
                             <SideCard :title="t('products.side_variant_status')">
                                 <div class="flex items-center gap-2.5">
                                     <Toggle :on="enabled" @toggle="toggleEnabled" />
@@ -304,7 +311,7 @@ const timelineEvents = computed(() =>
                             </SideCard>
 
                             <PageZone region="sidebar" position="after" :variant="variant" />
-                        </div>
+                        </StickySidebar>
                     </aside>
                 </div>
             </div>
@@ -322,6 +329,8 @@ const timelineEvents = computed(() =>
                 v-model:open="conflictOpen"
                 :conflicts="draftConflicts"
                 :busy="draftCommitting"
+                :field="conflictField"
+                :errors="detailsErrors"
                 @resolve="onResolveConflicts"
             />
         </div>

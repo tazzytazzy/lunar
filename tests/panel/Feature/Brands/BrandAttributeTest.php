@@ -33,6 +33,7 @@ it('serves the attribute schema and values on the edit page', function () {
     brandAttribute([
         'handle' => 'hero_cta',
         'name' => 'Hero CTA',
+        'description' => 'Button text on the brand banner',
         'type' => 'text',
         'attribute_group_id' => $group->id,
         'required' => false,
@@ -47,6 +48,7 @@ it('serves the attribute schema and values on the edit page', function () {
             ->where('attributeGroups.0.name', 'Storefront')
             ->where('attributeGroups.0.fields.0.handle', 'hero_cta')
             ->where('attributeGroups.0.fields.0.type', 'text')
+            ->where('attributeGroups.0.fields.0.description', 'Button text on the brand banner')
             ->where('attributeValues.attribute:hero_cta', 'Shop the range')
         );
 });
@@ -90,7 +92,7 @@ it('drafts and commits an attribute value alongside scalar fields', function () 
     ])->assertOk();
 
     $this->postJson(route('panel.brands.draft.commit', $this->brand), [
-        'data' => [],
+        'data' => ['attribute:hero_cta' => 'Shop the range', 'name' => 'Renamed'],
         'rebase' => [],
     ])->assertOk();
 
@@ -140,7 +142,7 @@ it('round-trips keyed list values from the Filament admin without reordering', f
     ])->assertOk();
 
     $this->postJson(route('panel.brands.draft.commit', $this->brand), [
-        'data' => [],
+        'data' => ['attribute:specs' => ['width' => '12cm', 'depth' => '5cm', 'colour' => 'red']],
         'rebase' => [],
     ])->assertOk();
 
@@ -195,7 +197,7 @@ it('detects conflicts per attribute field', function () {
     $this->brand->update(['attribute_data' => ['hero_cta' => 'Theirs']]);
 
     $this->postJson(route('panel.brands.draft.commit', $this->brand), [
-        'data' => [],
+        'data' => ['attribute:hero_cta' => 'Mine'],
         'rebase' => [],
     ])->assertConflict()
         ->assertJsonPath('conflicts.0.key', 'attribute:hero_cta');

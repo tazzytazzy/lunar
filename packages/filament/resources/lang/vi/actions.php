@@ -71,6 +71,7 @@ return [
         'refund' => [
             'label' => 'Refund',
             'modal_heading' => 'Refund payment',
+            'notify' => 'Gửi thông báo cho khách hàng',
             'confirm' => [
                 'helper_text' => 'I confirm I want to refund this amount.',
             ],
@@ -88,6 +89,16 @@ return [
             'notification' => [
                 'success' => 'Capture successful.',
                 'error' => 'Capture failed.',
+            ],
+        ],
+        'record_payment' => [
+            'label' => 'Ghi nhận thanh toán',
+            'modal_heading' => 'Ghi nhận khoản thanh toán nhận được sau khi đặt hàng',
+            'reference' => [
+                'label' => 'Mã tham chiếu',
+            ],
+            'notification' => [
+                'success' => 'Đã ghi nhận thanh toán.',
             ],
         ],
         'place_on_hold' => [
@@ -205,6 +216,19 @@ return [
             ],
             'notification' => [
                 'success' => 'Stock adjusted.',
+            ],
+        ],
+        'set_incoming_stock' => [
+            'label' => 'Đặt hàng sắp về',
+            'modal_heading' => 'Đặt hàng sắp về',
+            'fields' => [
+                'incoming' => [
+                    'label' => 'Sắp về',
+                    'helper_text' => 'Số lượng mà vị trí mặc định đang chờ nhận. Thay thế con số hiện tại.',
+                ],
+            ],
+            'notification' => [
+                'success' => 'Đã cập nhật hàng sắp về.',
             ],
         ],
         'map_variants_to_options' => [

@@ -2,12 +2,19 @@
 
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Exceptions;
+use Laravel\Scout\EngineManager;
+use Lunar\Core\Models\Collection;
 use Lunar\Core\Models\Product;
+use Lunar\Core\Search\ProductIndexer;
 use Lunar\Search\Data\SearchResults;
 use Lunar\Search\Engines\TypesenseEngine;
 use Lunar\Search\Facades\Search;
 use Lunar\Tests\Search\TestCase;
 use Mockery\MockInterface;
+use Typesense\Collection as TypesenseCollection;
+use Typesense\Documents;
+use Typesense\Exceptions\ServiceUnavailable;
 
 use function Pest\Laravel\partialMock;
 
@@ -51,6 +58,33 @@ function mockTypesenseRawResults(array $response)
                     currentPage: 1
                 )
             );
+    });
+
+    Search::extend('typesense', fn () => $engine);
+}
+
+/**
+ * Runs the engine's real multi-search callback against a canned Typesense
+ * multi-search response body.
+ */
+function mockTypesenseMultiSearch(array $response)
+{
+    $client = Mockery::mock();
+    $client->shouldReceive('getMultiSearch->perform')->andReturn($response);
+
+    $manager = Mockery::mock(EngineManager::class);
+    $manager->shouldReceive('engine')->with('typesense')->andReturn($client);
+    app()->instance(EngineManager::class, $manager);
+
+    $engine = partialMock(TypesenseEngine::class, function (MockInterface $mock) {
+        $mock->shouldAllowMockingProtectedMethods()
+            ->shouldReceive('getRawResults')
+            ->andReturnUsing(fn (Closure $builder) => new LengthAwarePaginator(
+                items: $builder(Mockery::mock(Documents::class), '', ['query_by' => 'name', 'filter_by' => []]),
+                total: 0,
+                perPage: 50,
+                currentPage: 1,
+            ));
     });
 
     Search::extend('typesense', fn () => $engine);
@@ -331,11 +365,16 @@ it('excludes the embedding field from hit payloads', function () {
         ->not->toHaveKey('exlude_fields');
 });
 
-it('requests max facet values from the builder with a default of 50', function () {
+it('requests max facet values from config, overridable per search', function () {
     $options = ['query_by' => 'name', 'filter_by' => []];
 
     expect(typesenseTestEngine()->exposedBuildSearch($options)[0]['max_facet_values'])
         ->toBe(50);
+
+    Config::set('lunar.search.typesense.max_facet_values', 250);
+
+    expect(typesenseTestEngine()->exposedBuildSearch($options)[0]['max_facet_values'])
+        ->toBe(250);
 
     expect(typesenseTestEngine()->maxFacetValues(200)->exposedBuildSearch($options)[0]['max_facet_values'])
         ->toBe(200);
@@ -351,6 +390,12 @@ it('requests a vector query only when searching a schema with an embedding field
         'scout.typesense.model-settings.'.Product::class.'.collection-schema.fields',
         [['name' => 'name', 'type' => 'string'], ['name' => 'embedding', 'type' => 'float[]']]
     );
+
+    expect(typesenseTestEngine()->query('shoes')->exposedBuildSearch($options)[0]['vector_query'])
+        ->toBe('embedding:([], k: 200, distance_threshold: 0.6)');
+
+    // A zero threshold sends the bare vector query.
+    Config::set('lunar.search.typesense.vector_distance_threshold', 0);
 
     expect(typesenseTestEngine()->query('shoes')->exposedBuildSearch($options)[0]['vector_query'])
         ->toBe('embedding:([], k: 200)');
@@ -533,4 +578,164 @@ it('quotes facet filter values for fields the schema does not declare', function
 
     expect($filters)
         ->toContain('colour:=`Red`');
+});
+
+it('merges withParams() overrides into the request last and drops null keys', function () {
+    $options = ['query_by' => 'name, embedding', 'filter_by' => []];
+
+    Config::set(
+        'scout.typesense.model-settings.'.Product::class.'.collection-schema.fields',
+        [['name' => 'name', 'type' => 'string'], ['name' => 'embedding', 'type' => 'float[]']]
+    );
+
+    $request = typesenseTestEngine()
+        ->query('HAGMB32A')
+        ->withParams([
+            'query_by' => 'skus,skus_normalised',
+            'num_typos' => 0,
+            'vector_query' => null,
+        ])
+        ->exposedBuildSearch($options)[0];
+
+    expect($request['query_by'])->toBe('skus,skus_normalised')
+        ->and($request['num_typos'])->toBe(0)
+        ->and($request)->not->toHaveKey('vector_query');
+});
+
+it('exposes the text match score on each hit', function () {
+    mockTypesenseWithResponse([
+        'hits' => [
+            ['document' => ['id' => '1', 'name' => 'Foo'], 'text_match' => 578730123365711993],
+            ['document' => ['id' => '2', 'name' => 'Bar']],
+        ],
+        'facet_counts' => [],
+    ]);
+
+    $results = Search::model(Product::class)->get();
+
+    expect($results->hits[0]->meta)->toBe(['score' => 578730123365711993.0])
+        ->and($results->hits[1]->meta)->toBe([])
+        ->and($results->meta)->toBe([]);
+});
+
+it('reports a failed search and returns empty results', function () {
+    Exceptions::fake();
+
+    mockTypesenseMultiSearch([
+        'results' => [
+            ['code' => 404, 'error' => 'Could not find a field named `skus_normalised` in the schema.'],
+        ],
+    ]);
+
+    $results = Search::model(Product::class)->get();
+
+    expect($results->hits)->toBeEmpty()
+        ->and($results->facets)->toBeEmpty();
+
+    Exceptions::assertReported(
+        fn (RuntimeException $e) => $e->getMessage() === 'Typesense search failed: Could not find a field named `skus_normalised` in the schema.'
+    );
+});
+
+it('reports an unreachable Typesense and returns empty results', function () {
+    Exceptions::fake();
+
+    $engine = partialMock(TypesenseEngine::class, function (MockInterface $mock) {
+        $mock->shouldAllowMockingProtectedMethods()
+            ->shouldReceive('getRawResults')
+            ->andThrow(new ServiceUnavailable('Service Unavailable'));
+    });
+
+    Search::extend('typesense', fn () => $engine);
+
+    $results = Search::model(Product::class)->get();
+
+    expect($results->hits)->toBeEmpty()
+        ->and($results->count)->toBe(0);
+
+    Exceptions::assertReported(ServiceUnavailable::class);
+});
+
+it('drops numeric facet filter values that are not numbers', function () {
+    Config::set('scout.typesense.model-settings.'.Product::class.'.collection-schema.fields', [
+        ['name' => 'stock_level', 'type' => 'int32'],
+        ['name' => 'collection_ids', 'type' => 'int64[]'],
+    ]);
+
+    // Numeric values go out unquoted, so a request-supplied value could
+    // otherwise append its own clause: `stock_level:=0 || status:=draft`.
+    $filters = typesenseTestEngine()
+        ->setFacets([
+            'stock_level' => ['0 || status:=draft'],
+            'collection_ids' => [535, '533) || (status:=draft'],
+        ])
+        ->exposedBuildSearch(['query_by' => 'name', 'filter_by' => ['status:=published']])[0]['filter_by'];
+
+    expect($filters)
+        ->toBe('status:=published && collection_ids:=535');
+});
+
+it('strips backticks from string facet filter values', function () {
+    Config::set('scout.typesense.model-settings.'.Product::class.'.collection-schema.fields', [
+        ['name' => 'brand', 'type' => 'string'],
+    ]);
+
+    // A backtick would close the quoted literal early and let the rest of
+    // the value run as filter syntax.
+    $filters = typesenseTestEngine()
+        ->setFacets(['brand' => ['Acme` || status:=`draft']])
+        ->exposedBuildSearch(['query_by' => 'name', 'filter_by' => []])[0]['filter_by'];
+
+    expect($filters)
+        ->toBe('brand:=`Acme || status:=draft`');
+});
+
+it('drops facet filter values that are not scalars', function () {
+    Config::set('scout.typesense.model-settings.'.Product::class.'.collection-schema.fields', [
+        ['name' => 'brand', 'type' => 'string'],
+    ]);
+
+    $filters = typesenseTestEngine()
+        ->setFacets(['brand' => [['nested'], null, 'Acme']])
+        ->exposedBuildSearch(['query_by' => 'name', 'filter_by' => []])[0]['filter_by'];
+
+    expect($filters)
+        ->toBe('brand:=`Acme`');
+});
+
+it('ignores facet filters on field names that are not plain identifiers', function () {
+    $filters = typesenseTestEngine()
+        ->setFacets([
+            'brand:=x || status' => ['draft'],
+            'collectionTree.lvl0' => ['Boilers'],
+        ])
+        ->exposedBuildSearch(['query_by' => 'name', 'filter_by' => []])[0]['filter_by'];
+
+    expect($filters)
+        ->toBe('collectionTree.lvl0:=`Boilers`');
+});
+
+it('resolves the collections index when scout has no prefix', function () {
+    Config::set('scout.prefix', '');
+    Config::set('scout.typesense.client-settings', [
+        'api_key' => 'xyz',
+        'nodes' => [['host' => 'localhost', 'port' => 8108, 'protocol' => 'http']],
+    ]);
+
+    $index = (new Collection)->searchableAs();
+
+    expect($index)->toBe('collections')
+        ->and(app(EngineManager::class)->engine('typesense')->getCollections()->{$index})
+        ->toBeInstanceOf(TypesenseCollection::class);
+});
+
+it('filters on several values with the bracket syntax Typesense matches all of', function () {
+    // `id:9,42` silently matches only the first value; `id:[9,42]` matches both.
+    $params = typesenseTestEngine()->filter(['id' => [9, 42], 'status' => 'published'])->exposedBuildSearch(['query_by' => 'name', 'filter_by' => []])[0];
+
+    expect($params['filter_by'])->toBe('id:[9,42] && status:published');
+});
+
+it('makes the product id filterable, so a search can fetch products by id', function () {
+    expect((new ProductIndexer)->getFilterableFields())->toContain('id');
 });

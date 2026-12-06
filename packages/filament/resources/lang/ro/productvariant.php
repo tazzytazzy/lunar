@@ -8,6 +8,7 @@ return [
         'available' => 'Available',
         'committed' => 'Committed',
         'reserved' => 'Reserved',
+        'incoming' => 'În curs de sosire',
         'recent_movements' => 'Recent movements',
         'no_movements' => 'No stock movements yet.',
     ],
@@ -55,18 +56,13 @@ return [
         'ean' => [
             'label' => 'Cod de bare (UPC/EAN)',
         ],
-        'backorder' => [
-            'tooltip' => 'How many units you will accept orders for beyond stock on hand. Used only when Selling Policy allows backorders.',
-            'label' => 'La precomandă',
+        'continue_selling' => [
+            'label' => 'Continuă vânzarea când stocul este epuizat',
+            'tooltip' => 'Când este activat, această variantă poate fi comandată indiferent de stoc. Când este dezactivat, clienții pot cumpăra doar ce este disponibil.',
         ],
-        'selling_policy' => [
-            'label' => 'Politică de vânzare',
-            'tooltip' => 'Când poate fi cumpărată această variantă. „În stoc” vinde doar cât timp există unități disponibile; „În stoc sau la precomandă” vinde și limita de precomandă; „Întotdeauna” ignoră complet stocul.',
-            'options' => [
-                'always' => 'Întotdeauna',
-                'in_stock' => 'În stoc',
-                'in_stock_or_on_backorder' => 'În stoc sau la precomandă',
-            ],
+        'sell_against_incoming' => [
+            'label' => 'Vinde din stocul în curs de sosire',
+            'tooltip' => 'Stocul în curs de sosire este considerat disponibil, astfel încât clienții pot comanda unitățile așteptate.',
         ],
         'unit_quantity' => [
             'label' => 'Cantitate unitate',
@@ -85,6 +81,11 @@ return [
         ],
         'shippable' => [
             'label' => 'Expediabil',
+        ],
+        'fulfilment_methods' => [
+            'label' => 'Metode de onorare',
+            'helper_text' => 'Cum este onorată această variantă. Bifarea unei metode fizice, cum ar fi expedierea sau ridicarea, o face expediabilă. Nu bifa nimic când nu este nimic de onorat, de exemplu o descărcare imediată.',
+            'unavailable' => ':methods nu este disponibil momentan, așa că clienții nu îl pot alege. Debifează-l sau fă-l din nou disponibil.',
         ],
         'length_value' => [
             'label' => 'Lungime',

@@ -12,10 +12,12 @@ use Lunar\Core\Models\Customer;
 use Lunar\Core\Models\CustomerGroup;
 use Lunar\Core\Models\Order;
 use Lunar\Panel\Http\Controllers\Concerns\ResolvesTableExtensions;
+use Lunar\Panel\Http\Controllers\Concerns\SearchesByWords;
 
 class CustomerIndexController
 {
     use ResolvesTableExtensions;
+    use SearchesByWords;
 
     /** @var string[] */
     protected array $sortable = ['first_name', 'last_name', 'company_name', 'created_at'];
@@ -45,11 +47,13 @@ class CustomerIndexController
 
         $customerKey = (new Customer)->qualifyColumn('id');
 
-        // Per-row order stats as correlated subqueries; the same placed-order
-        // and default-currency basis as the edit page's lifetime stats.
+        // Per-row order stats as correlated subqueries; the same placed,
+        // not-cancelled and default-currency basis as the edit page's
+        // lifetime stats.
         $placedOrders = fn () => Order::query()
             ->whereColumn('customer_id', $customerKey)
-            ->whereNotNull('placed_at');
+            ->whereNotNull('placed_at')
+            ->whereNull('cancelled_at');
 
         $customers = Customer::query()
             ->select((new Customer)->qualifyColumn('*'))
@@ -65,15 +69,15 @@ class CustomerIndexController
             )])
             ->when($request->filled('q'), function ($query) use ($request, $resolver) {
                 $term = $request->string('q')->value();
-                $like = "%{$term}%";
 
-                $query->where(function ($query) use ($like, $term, $resolver) {
-                    $query->where('first_name', 'like', $like)
+                $query->where(function ($query) use ($term, $resolver) {
+                    $query->where(fn ($query) => $this->whereEveryWord($query, $term, fn ($query, $like) => $query
+                        ->where('first_name', 'like', $like)
                         ->orWhere('last_name', 'like', $like)
                         ->orWhere('company_name', 'like', $like)
                         ->orWhere('tax_identifier', 'like', $like)
                         ->orWhere('account_ref', 'like', $like)
-                        ->orWhereHas('users', fn ($query) => $query->where('email', 'like', $like));
+                        ->orWhereHas('users', fn ($query) => $query->where('email', 'like', $like))));
 
                     $resolver->applySearchQueries($query, $term);
                 });
@@ -141,8 +145,9 @@ class CustomerIndexController
      * the block is cached briefly: on stores with very large customer or order
      * tables these queries are the expensive part of the page, and the strip
      * does not need to be second-accurate. Average lifetime value is a single
-     * aggregate over placed orders (default-currency basis, like everywhere
-     * else); its delta compares against the average as it stood 30 days ago.
+     * aggregate over placed, not-cancelled orders (default-currency basis,
+     * like everywhere else); its delta compares against the average as it
+     * stood 30 days ago.
      *
      * @return array{total: int, newLast30Days: int, business: int, avgLifetimeValue: ?string, avgLifetimeValueDelta: ?int}
      */
@@ -151,6 +156,7 @@ class CustomerIndexController
         return Cache::remember('lunar.panel.customers.kpis', now()->addMinutes(5), function (): array {
             $lifetime = fn () => Order::query()
                 ->whereNotNull('placed_at')
+                ->whereNull('cancelled_at')
                 ->whereNotNull('customer_id')
                 ->selectRaw('COALESCE(SUM(total / NULLIF(exchange_rate, 0)), 0) AS spend, COUNT(DISTINCT customer_id) AS customers');
 

@@ -42,6 +42,10 @@ class CaptureOrder implements CapturesOrder
                 throw new OrderActionException('Transaction is not a successful payment intent and cannot be captured.');
             }
 
+            if ($current->transactions()->whereType('capture')->whereSuccess(true)->exists()) {
+                throw new OrderActionException('Order has already been captured.');
+            }
+
             $minorAmount = (int) bcmul((string) $amount, (string) $current->currency->factor);
 
             if ($minorAmount <= 0) {

@@ -29,7 +29,7 @@ return [
             'title' => 'Inventar',
         ],
         'shipping' => [
-            'title' => 'Versand',
+            'title' => 'Fulfillment',
         ],
     ],
     'form' => [
@@ -47,17 +47,6 @@ return [
         ],
         'stock' => [
             'label' => 'Auf Lager',
-        ],
-        'backorder' => [
-            'label' => 'Im Rückstand',
-        ],
-        'selling_policy' => [
-            'label' => 'Verkaufsrichtlinie',
-            'options' => [
-                'always' => 'Immer',
-                'in_stock' => 'Auf Lager',
-                'in_stock_or_on_backorder' => 'Auf Lager oder im Rückstand',
-            ],
         ],
         'unit_quantity' => [
             'label' => 'Stückzahl',

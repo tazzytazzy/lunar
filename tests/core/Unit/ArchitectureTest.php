@@ -24,9 +24,11 @@ use Lunar\Core\Models\AttributeModel;
 use Lunar\Core\Models\Base;
 use Lunar\Core\Models\Concerns\HasPublicId;
 use Lunar\Core\Models\Country;
+use Lunar\Core\Models\Coupon;
 use Lunar\Core\Models\Currency;
 use Lunar\Core\Models\Discountable;
 use Lunar\Core\Models\DiscountCollection;
+use Lunar\Core\Models\DiscountRedemption;
 use Lunar\Core\Models\Language;
 use Lunar\Core\Models\ProductAssociation;
 use Lunar\Core\Models\State;
@@ -99,6 +101,9 @@ test('every model carries a public_id except the documented exclusions', functio
         AttributeModel::class,
         Discountable::class,
         DiscountCollection::class,
+        DiscountRedemption::class,
+        // Coupons are addressed by their unique code; bulk generation inserts them without model events.
+        Coupon::class,
         ProductAssociation::class,
         UserPermission::class,
         TaxZoneCountry::class,
@@ -152,12 +157,13 @@ test('order finalization exposes the exact public scalar boundaries', function (
         FinalizeOrderPlacementRequest::class => [
             'contract_version', 'lunar_order_sid', 'transition_kind', 'caller_finalization_identity',
             'source_state_digest_sha256', 'order_total_minor', 'currency', 'capture',
-            'zero_total_proof_sha256',
+            'zero_total_proof_sha256', 'approved_writeoff_amount_minor', 'approved_writeoff_proof_sha256',
         ],
         FinalizeOrderPlacementResult::class => [
             'lunar_order_sid', 'transition_kind', 'caller_finalization_identity', 'placed_at_utc',
             'transaction_identity', 'transaction_created', 'transaction_replayed',
             'zero_total_proof_sha256', 'order_placed_claim_identity', 'placement_replayed',
+            'approved_writeoff_amount_minor', 'approved_writeoff_proof_sha256',
         ],
     ];
 

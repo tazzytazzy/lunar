@@ -45,8 +45,12 @@ return [
             'label' => 'Típus',
             'options' => [
                 'ship-by' => 'Házhozszállítás',
-                'collection' => 'Személyes átvétel',
+                'pickup' => 'Személyes átvétel',
             ],
+        ],
+        'pickup_location' => [
+            'label' => 'Átvételi hely',
+            'helper_text' => 'Hagyja üresen az alapértelmezett telephely használatához.',
         ],
         'stock_available' => [
             'label' => 'A kosárban lévő összes terméknek raktáron kell lennie',
@@ -73,7 +77,7 @@ return [
             'label' => 'Típus',
             'options' => [
                 'ship-by' => 'Házhozszállítás',
-                'collection' => 'Személyes átvétel',
+                'pickup' => 'Személyes átvétel',
             ],
         ],
     ],

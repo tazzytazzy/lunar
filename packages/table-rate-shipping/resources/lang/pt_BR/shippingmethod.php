@@ -45,8 +45,12 @@ return [
             'label' => 'Tipo',
             'options' => [
                 'ship-by' => 'Padrão',
-                'collection' => 'Coleta',
+                'pickup' => 'Retirada',
             ],
+        ],
+        'pickup_location' => [
+            'label' => 'Local de retirada',
+            'helper_text' => 'Deixe vazio para usar o local padrão.',
         ],
         'stock_available' => [
             'label' => 'Estoque de todos os itens do carrinho deve estar disponível',
@@ -73,7 +77,7 @@ return [
             'label' => 'Tipo',
             'options' => [
                 'ship-by' => 'Padrão',
-                'collection' => 'Coleta',
+                'pickup' => 'Retirada',
             ],
         ],
     ],

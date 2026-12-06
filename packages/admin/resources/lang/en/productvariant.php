@@ -29,7 +29,7 @@ return [
             'title' => 'Inventory',
         ],
         'shipping' => [
-            'title' => 'Shipping',
+            'title' => 'Fulfilment',
         ],
     ],
     'form' => [
@@ -47,17 +47,6 @@ return [
         ],
         'stock' => [
             'label' => 'In Stock',
-        ],
-        'backorder' => [
-            'label' => 'On Backorder',
-        ],
-        'selling_policy' => [
-            'label' => 'Selling Policy',
-            'options' => [
-                'always' => 'Always',
-                'in_stock' => 'In Stock',
-                'in_stock_or_on_backorder' => 'In Stock or On Backorder',
-            ],
         ],
         'unit_quantity' => [
             'label' => 'Unit Quantity',

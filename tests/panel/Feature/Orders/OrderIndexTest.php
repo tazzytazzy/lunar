@@ -1,6 +1,7 @@
 <?php
 
 use Inertia\Testing\AssertableInertia as Assert;
+use Lunar\Core\Enums\PaymentTerms;
 use Lunar\Core\Models\Channel;
 use Lunar\Core\Models\Currency;
 use Lunar\Core\Models\Order;
@@ -10,6 +11,7 @@ use Lunar\Core\States\Order\Fulfilment\Fulfilled;
 use Lunar\Core\States\Order\Fulfilment\Unfulfilled;
 use Lunar\Core\States\Order\Payment\Authorized;
 use Lunar\Core\States\Order\Payment\Paid;
+use Lunar\Core\States\Order\Payment\Pending;
 use Lunar\Tests\Panel\TestCase;
 
 uses(TestCase::class);
@@ -61,6 +63,24 @@ it('searches orders by billing customer name', function () {
             ->has('orders.data', 1)
             ->where('orders.data.0.id', $match->id)
         );
+});
+
+it('searches orders by a full name spanning the first and last name', function () {
+    $this->actingAs(Staff::factory()->create(['admin' => true]), 'staff');
+
+    $match = Order::factory()->placed()->create();
+    $match->addresses()->create(['type' => 'billing', 'first_name' => 'Hassie', 'last_name' => 'Cole']);
+    $other = Order::factory()->placed()->create();
+    $other->addresses()->create(['type' => 'billing', 'first_name' => 'Hassie', 'last_name' => 'Kemp']);
+
+    $this->get(route('panel.orders.index', ['q' => 'Hassie Cole']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('orders.data', 1)
+            ->where('orders.data.0.id', $match->id)
+        );
+
+    $this->get(route('panel.orders.index', ['q' => 'Ada Cole']))
+        ->assertInertia(fn (Assert $page) => $page->has('orders.data', 0));
 });
 
 it('filters orders by payment status', function () {
@@ -202,9 +222,29 @@ it('exposes shaped row fields', function () {
             ->where('orders.data.0.customer_name', 'Ada Lovelace')
             ->where('orders.data.0.customer_email', 'ada@example.com')
             ->where('orders.data.0.payment_status', 'paid')
+            ->where('orders.data.0.awaiting_payment_by_terms', false)
             ->where('orders.data.0.fulfilment_status', 'unfulfilled')
             ->where('orders.data.0.total', '£120.00')
             ->where('orders.data.0.tags.0', 'VIP')
+        );
+});
+
+it('labels an order awaiting payment by its terms', function () {
+    $this->actingAs(Staff::factory()->create(['admin' => true]), 'staff');
+
+    Currency::factory()->create(['code' => 'GBP', 'default' => true, 'exchange_rate' => 1]);
+
+    Order::factory()->placed()->create([
+        'total' => 12000,
+        'payment_status' => Pending::class,
+        'payment_terms' => PaymentTerms::OnAccount,
+    ]);
+
+    $this->get(route('panel.orders.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('orders.data.0.payment_status', 'pending')
+            ->where('orders.data.0.payment_status_label', 'On account')
+            ->where('orders.data.0.awaiting_payment_by_terms', true)
         );
 });
 
@@ -216,6 +256,25 @@ it('exposes real KPI counts', function () {
     Order::factory()->placed()->create(['payment_status' => Authorized::class, 'total' => 5000, 'exchange_rate' => 1]);
     Order::factory()->placed()->create(['payment_status' => Paid::class, 'fulfilment_status' => Unfulfilled::class, 'total' => 10000, 'exchange_rate' => 1]);
     Order::factory()->create(['placed_at' => null, 'total' => 99999]);
+
+    $this->get(route('panel.orders.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('kpis.orders30d', 2)
+            ->where('kpis.revenue30d', '£150.00')
+            ->where('kpis.awaitingPayment', 1)
+            ->where('kpis.awaitingFulfilment', 1)
+        );
+});
+
+it('leaves cancelled orders out of the KPIs', function () {
+    $this->actingAs(Staff::factory()->create(['admin' => true]), 'staff');
+
+    Currency::factory()->create(['code' => 'GBP', 'default' => true, 'exchange_rate' => 1]);
+
+    Order::factory()->placed()->create(['payment_status' => Authorized::class, 'total' => 5000, 'exchange_rate' => 1]);
+    Order::factory()->placed()->create(['payment_status' => Paid::class, 'fulfilment_status' => Unfulfilled::class, 'total' => 10000, 'exchange_rate' => 1]);
+    Order::factory()->placed()->create(['payment_status' => Pending::class, 'total' => 5800, 'exchange_rate' => 1, 'cancelled_at' => now()]);
+    Order::factory()->placed()->create(['payment_status' => Paid::class, 'fulfilment_status' => Unfulfilled::class, 'total' => 7300, 'exchange_rate' => 1, 'cancelled_at' => now()]);
 
     $this->get(route('panel.orders.index'))
         ->assertInertia(fn (Assert $page) => $page

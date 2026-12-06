@@ -8,11 +8,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Lunar\Core\Contracts\Actions\Products\ResolvesInventory;
 use Lunar\Core\Contracts\HasThumbnailImage;
 use Lunar\Core\Contracts\Purchasable;
 use Lunar\Core\Contracts\TracksStock;
 use Lunar\Core\Database\Factories\ProductVariantFactory;
-use Lunar\Core\Enums\SellingPolicy;
 use Lunar\Core\Models\Concerns\HasAttributeData;
 use Lunar\Core\Models\Concerns\HasDimensions;
 use Lunar\Core\Models\Concerns\HasMacros;
@@ -51,8 +51,9 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  * @property ?float $volume_value
  * @property ?string $volume_unit
  * @property bool $shippable
- * @property int $backorder
- * @property SellingPolicy $selling_policy
+ * @property ?list<string> $fulfilment_methods
+ * @property bool $continue_selling
+ * @property bool $sell_against_incoming
  * @property int $stock_on_hand
  * @property int $stock_incoming
  * @property int $stock_committed
@@ -88,7 +89,9 @@ class ProductVariant extends Base implements HasThumbnailImage, Purchasable, Tra
     protected $casts = [
         'enabled' => 'bool',
         'shippable' => 'bool',
-        'selling_policy' => SellingPolicy::class,
+        'fulfilment_methods' => 'array',
+        'continue_selling' => 'bool',
+        'sell_against_incoming' => 'bool',
         'stock_on_hand' => 'integer',
         'stock_incoming' => 'integer',
         'stock_committed' => 'integer',
@@ -200,9 +203,20 @@ class ProductVariant extends Base implements HasThumbnailImage, Purchasable, Tra
     /**
      * {@inheritDoc}
      */
+    public function allowedFulfilmentMethods(): ?array
+    {
+        return $this->fulfilment_methods ?: null;
+    }
+
+    /**
+     * A shippable variant always needs fulfilling. A variant that doesn't ship
+     * needs it only when it names the methods that fulfil it, such as
+     * `['digital']` for a licence key staff provision by hand; with no methods
+     * there is nothing to fulfil.
+     */
     public function requiresFulfilment(): bool
     {
-        return $this->isShippable();
+        return $this->isShippable() || $this->allowedFulfilmentMethods() !== null;
     }
 
     /**
@@ -260,8 +274,7 @@ class ProductVariant extends Base implements HasThumbnailImage, Purchasable, Tra
 
     public function canBeFulfilledAtQuantity(int $quantity): bool
     {
-        return $this->selling_policy === SellingPolicy::Always
-            || $quantity <= $this->getTotalInventory();
+        return app(ResolvesInventory::class)->execute($this)->allows($quantity);
     }
 
     public function scopeEnabled(Builder $query): Builder
@@ -291,15 +304,11 @@ class ProductVariant extends Base implements HasThumbnailImage, Purchasable, Tra
 
     public function getTotalInventory(): int
     {
-        return match ($this->selling_policy) {
-            SellingPolicy::Always => $this->stock_available,
-            SellingPolicy::InStock => $this->stock_available,
-            SellingPolicy::InStockOrOnBackorder => $this->stock_available + $this->backorder,
-        };
+        return app(ResolvesInventory::class)->execute($this)->available;
     }
 
-    public function getThumbnailImage(): string
+    public function getThumbnailImage(): ?string
     {
-        return $this->getThumbnail()?->getUrl('small') ?? '';
+        return $this->getThumbnail()?->getUrl('small');
     }
 }

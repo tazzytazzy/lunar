@@ -29,7 +29,7 @@ return [
             'title' => 'Voorraad',
         ],
         'shipping' => [
-            'title' => 'Verzending',
+            'title' => 'Fulfilment',
         ],
     ],
     'form' => [
@@ -47,17 +47,6 @@ return [
         ],
         'stock' => [
             'label' => 'Op Voorraad',
-        ],
-        'backorder' => [
-            'label' => 'In Nabestelling',
-        ],
-        'selling_policy' => [
-            'label' => 'Verkoopbeleid',
-            'options' => [
-                'always' => 'Altijd',
-                'in_stock' => 'Op Voorraad',
-                'in_stock_or_on_backorder' => 'Op Voorraad of In Nabestelling',
-            ],
         ],
         'unit_quantity' => [
             'label' => 'Eenheidsaantal',

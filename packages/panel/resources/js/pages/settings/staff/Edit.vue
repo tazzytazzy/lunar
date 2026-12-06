@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { router, useForm } from '@inertiajs/vue3';
+import { router } from '@inertiajs/vue3';
+import { usePanelForm } from '../../../composables/usePanelForm';
+import { useLeaveGuard } from '../../../composables/useLeaveGuard';
 import { useI18n } from 'vue-i18n';
 import { type BreadcrumbItem } from '../../../components/Breadcrumbs.vue';
 import Button from '../../../components/Button.vue';
@@ -41,7 +43,7 @@ const breadcrumbs = computed<BreadcrumbItem[]>(() => [
     { label: props.staff.full_name, current: true },
 ]);
 
-const form = useForm({
+const form = usePanelForm({
     first_name: props.staff.first_name,
     last_name: props.staff.last_name,
     email: props.staff.email,
@@ -58,6 +60,8 @@ const toggleRole = (handle: string): void => {
         form.roles.push(handle);
     }
 };
+
+useLeaveGuard(() => form.isDirty);
 
 const submit = (): void => {
     form.transform((data) => ({

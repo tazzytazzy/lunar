@@ -191,6 +191,9 @@ return [
         'shipping_address' => [
             'label' => 'Adresse de livraison',
         ],
+        'pickup_location' => [
+            'label' => 'Point de retrait',
+        ],
         'billing_address' => [
             'label' => 'Adresse de facturation',
         ],
@@ -295,7 +298,7 @@ return [
             'shipped_at' => 'Expédié le',
             'handed_over' => [
                 'shipping' => 'Expédié le',
-                'collection' => 'Retiré le',
+                'pickup' => 'Retiré le',
                 'digital' => 'Mis à disposition le',
             ],
             'handed_over_default' => 'Traité le',
@@ -339,7 +342,7 @@ return [
                 'label' => 'Marquer comme traité',
                 'modal_heading' => 'Marquer le traitement comme traité',
                 'labels' => [
-                    'collection' => 'Marquer comme retiré',
+                    'pickup' => 'Marquer comme retiré',
                 ],
                 'notification' => [
                     'success' => 'Traitement marqué comme traité.',
@@ -362,6 +365,14 @@ return [
                 'notification' => [
                     'success' => 'Emplacement du traitement mis à jour.',
                     'error' => 'Impossible de changer l\'emplacement du traitement.',
+                ],
+            ],
+            'change_method' => [
+                'label' => 'Passer en :method',
+                'address_hint' => 'Cette commande n\'a pas d\'adresse de livraison. Saisissez l\'adresse à laquelle envoyer ces articles.',
+                'notification' => [
+                    'success' => 'Méthode de traitement modifiée.',
+                    'error' => 'Impossible de changer la méthode de traitement.',
                 ],
             ],
             'return' => [

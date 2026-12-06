@@ -29,7 +29,7 @@ return [
             'title' => 'Kho hàng',
         ],
         'shipping' => [
-            'title' => 'Vận chuyển',
+            'title' => 'Thực hiện đơn',
         ],
     ],
     'form' => [
@@ -47,17 +47,6 @@ return [
         ],
         'stock' => [
             'label' => 'Còn hàng',
-        ],
-        'backorder' => [
-            'label' => 'Đặt trước',
-        ],
-        'selling_policy' => [
-            'label' => 'Chính sách bán hàng',
-            'options' => [
-                'always' => 'Luôn luôn',
-                'in_stock' => 'Còn hàng',
-                'in_stock_or_on_backorder' => 'Còn hàng hoặc đặt trước',
-            ],
         ],
         'unit_quantity' => [
             'label' => 'Số lượng đơn vị',

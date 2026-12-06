@@ -8,6 +8,7 @@ return [
         'available' => 'Available',
         'committed' => 'Committed',
         'reserved' => 'Reserved',
+        'incoming' => 'الوارد',
         'recent_movements' => 'Recent movements',
         'no_movements' => 'No stock movements yet.',
     ],
@@ -55,18 +56,13 @@ return [
         'ean' => [
             'label' => 'UPC/EAN',
         ],
-        'backorder' => [
-            'tooltip' => 'How many units you will accept orders for beyond stock on hand. Used only when Selling Policy allows backorders.',
-            'label' => 'طلب مسبق',
+        'continue_selling' => [
+            'label' => 'متابعة البيع عند نفاد المخزون',
+            'tooltip' => 'عند التفعيل، يمكن طلب هذا المتغير بغض النظر عن المخزون. عند الإيقاف، يمكن للعملاء شراء المتوفر فقط.',
         ],
-        'selling_policy' => [
-            'label' => 'سياسة البيع',
-            'tooltip' => 'متى يمكن شراء هذا المتغير. "متوفر في المخزون" يبيع فقط أثناء توفر الوحدات؛ "متوفر في المخزون أو طلب مسبق" يبيع أيضًا ضمن حد الطلب المسبق؛ "دائمًا" يتجاهل المخزون تمامًا.',
-            'options' => [
-                'always' => 'دائمًا',
-                'in_stock' => 'متوفر في المخزون',
-                'in_stock_or_on_backorder' => 'متوفر في المخزون أو طلب مسبق',
-            ],
+        'sell_against_incoming' => [
+            'label' => 'البيع من المخزون الوارد',
+            'tooltip' => 'احتساب المخزون الوارد كمتاح، ليتمكن العملاء من طلب الوحدات التي تنتظر وصولها.',
         ],
         'unit_quantity' => [
             'label' => 'كمية الوحدة',
@@ -85,6 +81,11 @@ return [
         ],
         'shippable' => [
             'label' => 'قابل للشحن',
+        ],
+        'fulfilment_methods' => [
+            'label' => 'طرق التنفيذ',
+            'helper_text' => 'كيف يُنفَّذ هذا المتغير. تحديد طريقة مادية مثل الشحن أو الاستلام يجعله قابلًا للشحن. لا تحدد أي طريقة إذا لم يكن هناك ما يلزم تنفيذه، مثل التنزيل الفوري.',
+            'unavailable' => ':methods غير متاح حاليًا، لذا لا يمكن للعملاء اختياره. ألغِ تحديده أو اجعله متاحًا مرة أخرى.',
         ],
         'length_value' => [
             'label' => 'الطول',

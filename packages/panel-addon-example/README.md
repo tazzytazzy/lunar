@@ -97,7 +97,9 @@ class ExampleAddonServiceProvider extends ServiceProvider
         Panel::section(new ExampleSection);
 
         $this->app->make(PanelManager::class)->vite('example-addon', [
-            'input' => 'resources/js/addon.ts',
+            // The IIFE build writes the add-on's CSS as its own `style.css`
+            // manifest entry, so it is a second entry point beside the script.
+            'input' => ['resources/js/addon.ts', 'style.css'],
             'hotFile' => null,
             'buildDirectory' => 'vendor/lunar-panel/example-addon',
             // Lets `php artisan lunar:panel:link` symlink this package's
@@ -370,6 +372,128 @@ registered against the wrong prefix silently never renders — there's no
 error, because `SlotRegistry::forPage()` just won't find a match. If your
 slot isn't appearing, this is the first thing to check (see
 [Troubleshooting](#troubleshooting)).
+
+## Adding fields to a first-party form
+
+A slot component can take part in the save of the page it sits on. An add-on
+does that with a **form slice**: a server-side class declaring its fields,
+rules and commit, plus a component that binds to them. The panel places every
+add-on slice under a namespace of its own, `addon:{key}:`, so it can add fields
+to the form but can never read, hide or alter the form's own fields, or another
+add-on's. That is the panel's whole stance on extending first-party forms:
+add-ons add, only the host subtracts.
+
+The form kind decides the plumbing, not the contract. First-party edit pages
+(customers, products, brands, collections, product types, variants) are driven
+by an autosaving **edit draft**, so a slice there also autosaves as staff type,
+restores when they come back, and commits with field-level conflict detection.
+This example targets the customer edit page.
+
+`src/Drafts/LoyaltyTierSlice.php`:
+
+```php
+class LoyaltyTierSlice extends FormSlice
+{
+    public function __construct(protected UpdatesCustomer $updatesCustomer) {}
+
+    public function model(): string { return Customer::class; }
+
+    // Bare key; the panel places the slice under addon:example-addon:
+    public function key(): string { return 'example-addon'; }
+
+    public function fields(Model $record): array { return ['tier']; }
+
+    public function currentValues(Model $record): array
+    {
+        return ['tier' => $record->meta['loyalty_tier'] ?? null];
+    }
+
+    public function rules(Model $record): array
+    {
+        return ['tier' => ['nullable', Rule::in(['bronze', 'silver', 'gold'])]];
+    }
+
+    // Runs after the customer's own commit, inside the same transaction, with
+    // every field present (current values overlaid with the draft).
+    public function commit(Model $record, array $values): void
+    {
+        $meta = $record->meta?->getArrayCopy() ?? [];
+        $meta['loyalty_tier'] = $values['tier'] ?? null;
+
+        $this->updatesCustomer->execute($record, ['meta' => $meta]);
+    }
+
+    public function labels(): array
+    {
+        return ['tier' => 'example-addon::example.loyalty_tier'];
+    }
+}
+```
+
+Register it from the section, and register the slot component that edits it:
+
+```php
+public function formExtensions(): array
+{
+    return [LoyaltyTierSlice::class];
+}
+
+public function slots(SlotRegistry $registry): void
+{
+    $registry->add(new Slot(
+        zone: 'customers.edit:main:after',
+        component: 'example-addon::LoyaltyCard',
+    ));
+}
+```
+
+`resources/js/components/LoyaltyCard.vue` binds to the slice with
+`useFormSlice`, passing the slice's key. The composable finds the page's form
+above it in the component tree (every slot zone on an edit page is inside it)
+and returns a view scoped to the add-on's namespace:
+
+```vue
+<script setup lang="ts">
+import { FieldLabel, Select, useFormSlice } from '@lunarphp/panel';
+
+const slice = useFormSlice<{ tier: string | null }>('example-addon');
+</script>
+
+<template>
+    <FieldLabel>Loyalty tier</FieldLabel>
+    <Select v-model="slice.values.tier" :invalid="!!slice.errors.value.tier">
+        <option :value="null">No tier</option>
+        <option value="gold">Gold</option>
+    </Select>
+    <p v-if="slice.errors.value.tier">{{ slice.errors.value.tier }}</p>
+</template>
+```
+
+`slice.values` is a reactive object holding only this slice's fields.
+`slice.errors` carries commit-time validation errors keyed by bare field name,
+`slice.field('tier')` gives a writable ref for one field, and `slice.isDirty`,
+`slice.saving` and `slice.committing` mirror the page form. Writing to a field
+the slice did not declare throws.
+
+What the add-on gets for free: autosave and restore, the dirty-navigation
+guard, per-field conflict detection (a conflicting tier shows in the page's
+conflict dialog under the label from `labels()`), 422 mapping, and an atomic
+commit with the customer's own fields. If the slice's `commit()` throws, the
+customer's changes roll back too.
+
+The same slice and card serve the customer **create** page too, through a second
+slot in `customers.create:main:after`. A create page posts a plain form rather
+than a draft, so the rules differ slightly: a slice's keys join the form only
+when a component binds to it (so a page nobody extends posts exactly what it
+did before), its rules apply only when its keys are present, and its `commit()`
+runs after the store action, inside the same transaction, with the record just
+created. The component does not change between the two pages.
+
+Optional: also implement `Lunar\Panel\Contracts\DraftSlice`, which adds
+`discard(Model $record, EditDraft $draft)`, when a slice holds state outside the
+draft's JSON columns (staged uploads, for instance). It is called when a draft
+holding the slice's keys is discarded or pruned. A plain `FormSlice` needs no
+such hook and works on drafted and plain forms alike.
 
 ## Registering a table extension
 
@@ -747,9 +871,11 @@ panel language from the user menu (persisted per staff member as
     },
     "devDependencies": {
         "@inertiajs/vue3": "^2.0.0",
-        "@lunarphp/panel": "^0.1.0",
+        "@lunarphp/panel": "^0.2.0",
         "@lunarphp/panel-vite-plugin": "^0.1.0",
+        "@tailwindcss/vite": "^4.0.6",
         "@vitejs/plugin-vue": "^5.2.0",
+        "tailwindcss": "^4.0.6",
         "vite": "^6.0.0",
         "vue": "^3.5.13"
     }
@@ -767,6 +893,7 @@ source without changing the version specifiers above.)
 
 ```js
 import { defineConfig } from 'vite';
+import tailwindcss from '@tailwindcss/vite';
 import vue from '@vitejs/plugin-vue';
 import lunarPanelPlugin from '@lunarphp/panel-vite-plugin';
 
@@ -775,10 +902,14 @@ import lunarPanelPlugin from '@lunarphp/panel-vite-plugin';
 export default defineConfig({
     plugins: [
         vue(),
+        tailwindcss(),
         lunarPanelPlugin({ name: 'LunarPanelExampleAddon' }),
     ],
     build: {
         outDir: 'build',
+        // Writes the add-on's CSS to its own style.css instead of injecting
+        // it from the script, so it loads as a stylesheet after the panel's.
+        cssCodeSplit: false,
         rollupOptions: {
             input: 'resources/js/addon.ts',
         },
@@ -844,6 +975,74 @@ The typed contract for all of this is the `LunarPanelRuntime` interface,
 shipped as `dist/runtime.d.ts` in the `@lunarphp/panel` package and referenced
 from its main types — importing anything from `@lunarphp/panel` types
 `window.LunarPanel` in your editor for free.
+
+## Styling an add-on with Tailwind
+
+An add-on that needs a class the panel's own build doesn't emit (an arbitrary
+value like `text-[11px]`, an opacity modifier like `bg-danger/5`, a utility no
+panel page uses) compiles its own utilities-only stylesheet. This example does,
+in `resources/css/addon.css`:
+
+```css
+@import 'tailwindcss/theme.css' theme(reference) prefix(example);
+@import '@lunarphp/panel/addon-theme.css' theme(reference inline);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@source '../js';
+```
+
+**Prefix every class.** The add-on's sheet loads after the panel's, in the
+same `utilities` layer. An unprefixed copy of a class the panel also uses
+would sort after the panel's variants and undo them: an add-on emitting
+`.hidden` keeps a panel element with `hidden sm:flex` hidden at every width.
+With `prefix(example)` the add-on only emits classes written as
+`example:hidden`, `example:sm:flex`, `example:text-[11px]`, which no panel
+markup carries. Unprefixed classes in the add-on's source emit nothing.
+
+- Choose a prefix unique to your add-on (lowercase letters only, such as your
+  vendor or package name). Two add-ons sharing a prefix can undo each other's
+  variants the same way.
+- Prefix every class on an element, not some of them. In `example:p-4 md:p-6`
+  the add-on's `example:p-4` comes after the panel's `md:p-6` and wins at every
+  width.
+- Variants go after the prefix: `example:dark:bg-surface`,
+  `example:hover:text-ink-900`.
+
+The Widgets page's "Add-on styles stay scoped" card puts a panel `hidden sm:flex`
+element beside an `example:hidden` one, so you can check this in a browser.
+
+**Tokens.** `@lunarphp/panel/addon-theme.css` aliases each panel token to the
+variable the panel already defines on the page, and `theme(reference inline)`
+compiles `example:text-ink-900` to `color: var(--color-ink-900)`. The add-on
+emits no variables of its own and follows the panel's `.dark` overrides. Every
+panel token (`ink`, `line`, `surface`, `sage`, `danger`, `warn`, chart colours,
+radii, shadows, animations) is always on the page. Tailwind's default theme
+(`example:bg-red-500`, `example:text-6xl`) works too: it compiles to the
+literal value.
+
+Token names in `addon-theme.css` are a public contract. Renaming or removing
+one is a breaking change and is called out in the changelog.
+
+**Build setup.** Import the stylesheet from the entry script
+(`import '../css/addon.css';` in `resources/js/addon.ts`), then:
+
+- add `tailwindcss` and `@tailwindcss/vite` to `devDependencies`, at the
+  version the panel builds with. `@lunarphp/panel` declares `tailwindcss` as
+  an optional peer dependency so npm warns about a mismatch.
+- add the `tailwindcss()` plugin and `cssCodeSplit: false` to `vite.config.js`
+  (see this package's). Without `cssCodeSplit: false` the IIFE build injects
+  the CSS from the script instead of writing `build/assets/style-*.css`.
+- pass the stylesheet's manifest entry, `style.css`, to `PanelManager::vite()`
+  as a second input:
+
+```php
+$this->app->make(PanelManager::class)->vite('example-addon', [
+    'input' => ['resources/js/addon.ts', 'style.css'],
+    // ...
+]);
+```
 
 ## Installing into a host app
 
@@ -931,7 +1130,11 @@ pages, not only in an isolated fixture.
   actions injected into the first-party customers table.
 - `src/Actions/ImportPageAction.php` / `AuditPageAction.php` — the listing-
   and record-page header actions.
+- `src/Drafts/LoyaltyTierSlice.php` / `resources/js/components/LoyaltyCard.vue`
+  — the form slice added to the customer form and the slot component that
+  edits it.
 - `resources/js/addon.ts` — the IIFE entry point.
+- `resources/css/addon.css`: the add-on's prefixed Tailwind stylesheet.
 - `resources/js/pages/Widgets/Index.vue`, `resources/js/components/InfoBanner.vue`
   — the example page and slot component.
 - `resources/js/pages/Settings/Index.vue` — the example settings screen.

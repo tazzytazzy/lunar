@@ -8,9 +8,11 @@ use Inertia\Response;
 use Lunar\Core\Contracts\Actions\Locations\DeletesLocation;
 use Lunar\Core\Contracts\Actions\Locations\UpdatesLocation;
 use Lunar\Core\Exceptions\LocationActionException;
+use Lunar\Core\Models\Country;
 use Lunar\Core\Models\Location;
 use Lunar\Core\Models\StockLevel;
 use Lunar\Core\Models\StockMovement;
+use Lunar\Panel\Forms\FormSlices;
 use Lunar\Panel\Http\Requests\Settings\LocationRequest;
 
 class LocationEditController
@@ -23,7 +25,10 @@ class LocationEditController
                 'name' => $location->name,
                 'handle' => $location->handle,
                 'default' => $location->default,
+                'accepts_pickup' => $location->accepts_pickup,
+                ...$location->only(LocationRequest::ADDRESS_FIELDS),
             ],
+            'countries' => Country::orderBy('name')->get(['id', 'name']),
             'hasFulfilments' => $location->fulfilments()->exists(),
             'hasStock' => StockLevel::query()->where('location_id', $location->id)->exists()
                 || StockMovement::query()->where('location_id', $location->id)->exists(),
@@ -35,10 +40,10 @@ class LocationEditController
         ]);
     }
 
-    public function update(LocationRequest $request, Location $location, UpdatesLocation $updatesLocation): RedirectResponse
+    public function update(LocationRequest $request, Location $location, UpdatesLocation $updatesLocation, FormSlices $formSlices): RedirectResponse
     {
         try {
-            $updatesLocation->execute($location, $request->locationAttributes());
+            $formSlices->save($request->sliceInput(), fn () => $updatesLocation->execute($location, $request->locationAttributes()));
         } catch (LocationActionException) {
             return back()->with('error', __('panel::locations.default_unset_blocked'));
         }

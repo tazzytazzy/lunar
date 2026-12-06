@@ -71,6 +71,7 @@ return [
         'refund' => [
             'label' => 'Refund',
             'modal_heading' => 'Refund payment',
+            'notify' => 'Send a notification to the customer',
             'confirm' => [
                 'helper_text' => 'I confirm I want to refund this amount.',
             ],
@@ -88,6 +89,16 @@ return [
             'notification' => [
                 'success' => 'Capture successful.',
                 'error' => 'Capture failed.',
+            ],
+        ],
+        'record_payment' => [
+            'label' => 'Record payment',
+            'modal_heading' => 'Record a payment taken after checkout',
+            'reference' => [
+                'label' => 'Reference',
+            ],
+            'notification' => [
+                'success' => 'Payment recorded.',
             ],
         ],
         'place_on_hold' => [
@@ -205,6 +216,19 @@ return [
             ],
             'notification' => [
                 'success' => 'Stock adjusted.',
+            ],
+        ],
+        'set_incoming_stock' => [
+            'label' => 'Set Incoming Stock',
+            'modal_heading' => 'Set incoming stock',
+            'fields' => [
+                'incoming' => [
+                    'label' => 'Incoming',
+                    'helper_text' => 'Units the default location expects to receive. This replaces the current figure.',
+                ],
+            ],
+            'notification' => [
+                'success' => 'Incoming stock updated.',
             ],
         ],
         'map_variants_to_options' => [

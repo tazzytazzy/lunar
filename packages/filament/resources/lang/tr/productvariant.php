@@ -8,6 +8,7 @@ return [
         'available' => 'Available',
         'committed' => 'Committed',
         'reserved' => 'Reserved',
+        'incoming' => 'Gelen',
         'recent_movements' => 'Recent movements',
         'no_movements' => 'No stock movements yet.',
     ],
@@ -55,18 +56,13 @@ return [
         'ean' => [
             'label' => 'UPC/EAN',
         ],
-        'backorder' => [
-            'tooltip' => 'How many units you will accept orders for beyond stock on hand. Used only when Selling Policy allows backorders.',
-            'label' => 'Sipariş Üzerine',
+        'continue_selling' => [
+            'label' => 'Stok bittiğinde satışa devam et',
+            'tooltip' => 'Açıkken bu varyant stoktan bağımsız olarak sipariş edilebilir. Kapalıyken müşteriler yalnızca mevcut olanı satın alabilir.',
         ],
-        'selling_policy' => [
-            'label' => 'Satış Politikası',
-            'tooltip' => 'Bu varyantın ne zaman satın alınabileceği. „Stokta” yalnızca birim mevcutken satar; „Stokta veya Sipariş Üzerine” ayrıca ön sipariş kotasını da satar; „Her Zaman” stoğu tamamen yok sayar.',
-            'options' => [
-                'always' => 'Her Zaman',
-                'in_stock' => 'Stokta',
-                'in_stock_or_on_backorder' => 'Stokta veya Sipariş Üzerine',
-            ],
+        'sell_against_incoming' => [
+            'label' => 'Gelen stok üzerinden sat',
+            'tooltip' => 'Gelen stoku mevcut olarak sayar, böylece müşteriler beklediğiniz birimleri sipariş edebilir.',
         ],
         'unit_quantity' => [
             'label' => 'Birim Miktarı',
@@ -85,6 +81,11 @@ return [
         ],
         'shippable' => [
             'label' => 'Kargo Edilebilir',
+        ],
+        'fulfilment_methods' => [
+            'label' => 'Karşılama yöntemleri',
+            'helper_text' => 'Bu varyantın nasıl karşılandığı. Gönderim veya mağazadan teslim alma gibi fiziksel bir yöntemi işaretlemek onu gönderilebilir yapar. Anında indirme gibi karşılanacak bir şey yoksa hiçbirini işaretlemeyin.',
+            'unavailable' => ':methods şu anda kullanılamıyor, bu yüzden müşteriler seçemez. İşaretini kaldırın veya yeniden kullanılabilir hale getirin.',
         ],
         'length_value' => [
             'label' => 'Uzunluk',

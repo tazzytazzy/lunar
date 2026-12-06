@@ -71,6 +71,7 @@ return [
         'refund' => [
             'label' => 'Refund',
             'modal_heading' => 'Refund payment',
+            'notify' => 'Müşteriye bir bildirim gönder',
             'confirm' => [
                 'helper_text' => 'I confirm I want to refund this amount.',
             ],
@@ -88,6 +89,16 @@ return [
             'notification' => [
                 'success' => 'Capture successful.',
                 'error' => 'Capture failed.',
+            ],
+        ],
+        'record_payment' => [
+            'label' => 'Ödeme kaydet',
+            'modal_heading' => 'Siparişten sonra alınan bir ödemeyi kaydet',
+            'reference' => [
+                'label' => 'Referans',
+            ],
+            'notification' => [
+                'success' => 'Ödeme kaydedildi.',
             ],
         ],
         'place_on_hold' => [
@@ -205,6 +216,19 @@ return [
             ],
             'notification' => [
                 'success' => 'Stock adjusted.',
+            ],
+        ],
+        'set_incoming_stock' => [
+            'label' => 'Gelen stoku ayarla',
+            'modal_heading' => 'Gelen stoku ayarla',
+            'fields' => [
+                'incoming' => [
+                    'label' => 'Gelen',
+                    'helper_text' => 'Varsayılan konumun teslim almayı beklediği birimler. Mevcut değerin yerini alır.',
+                ],
+            ],
+            'notification' => [
+                'success' => 'Gelen stok güncellendi.',
             ],
         ],
         'map_variants_to_options' => [

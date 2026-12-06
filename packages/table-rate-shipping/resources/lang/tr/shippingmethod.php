@@ -45,8 +45,12 @@ return [
             'label' => 'Tür',
             'options' => [
                 'ship-by' => 'Standart',
-                'collection' => 'Mağazadan Teslim Alma',
+                'pickup' => 'Mağazadan Teslim Alma',
             ],
+        ],
+        'pickup_location' => [
+            'label' => 'Teslim alma konumu',
+            'helper_text' => 'Varsayılan konumu kullanmak için boş bırakın.',
         ],
         'stock_available' => [
             'label' => 'Tüm sepet öğelerinin stoku mevcut olmalı',
@@ -73,7 +77,7 @@ return [
             'label' => 'Tür',
             'options' => [
                 'ship-by' => 'Standart',
-                'collection' => 'Mağazadan Teslim Alma',
+                'pickup' => 'Mağazadan Teslim Alma',
             ],
         ],
     ],

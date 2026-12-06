@@ -8,6 +8,7 @@ return [
         'available' => 'Available',
         'committed' => 'Committed',
         'reserved' => 'Reserved',
+        'incoming' => 'ورودی',
         'recent_movements' => 'Recent movements',
         'no_movements' => 'No stock movements yet.',
     ],
@@ -55,18 +56,13 @@ return [
         'ean' => [
             'label' => 'UPC/EAN',
         ],
-        'backorder' => [
-            'tooltip' => 'How many units you will accept orders for beyond stock on hand. Used only when Selling Policy allows backorders.',
-            'label' => 'On Backorder',
+        'continue_selling' => [
+            'label' => 'ادامه فروش در صورت اتمام موجودی',
+            'tooltip' => 'در صورت فعال بودن، این گونه بدون توجه به موجودی قابل سفارش است. در صورت غیرفعال بودن، مشتریان فقط می‌توانند کالای موجود را بخرند.',
         ],
-        'selling_policy' => [
-            'label' => 'سیاست فروش',
-            'tooltip' => 'این تنوع چه زمانی قابل خرید است. «موجود در انبار» فقط تا زمانی که موجودی هست می‌فروشد؛ «موجود در انبار یا پیش‌خرید» سهمیه پیش‌خرید را نیز می‌فروشد؛ «همیشه» موجودی را کاملاً نادیده می‌گیرد.',
-            'options' => [
-                'always' => 'همیشه',
-                'in_stock' => 'موجود در انبار',
-                'in_stock_or_on_backorder' => 'موجود در انبار یا پیش‌خرید',
-            ],
+        'sell_against_incoming' => [
+            'label' => 'فروش در برابر موجودی ورودی',
+            'tooltip' => 'موجودی ورودی به‌عنوان موجود محاسبه می‌شود تا مشتریان بتوانند واحدهای مورد انتظار را سفارش دهند.',
         ],
         'unit_quantity' => [
             'label' => 'Unit Quantity',
@@ -85,6 +81,11 @@ return [
         ],
         'shippable' => [
             'label' => 'Shippable',
+        ],
+        'fulfilment_methods' => [
+            'label' => 'روش‌های تأمین سفارش',
+            'helper_text' => 'این گونه چگونه تأمین می‌شود. تیک زدن یک روش فیزیکی مانند ارسال یا تحویل حضوری آن را قابل ارسال می‌کند. اگر چیزی برای تأمین وجود ندارد، مانند دانلود فوری، هیچ روشی را تیک نزنید.',
+            'unavailable' => ':methods در حال حاضر در دسترس نیست، بنابراین مشتریان نمی‌توانند آن را انتخاب کنند. تیک آن را بردارید یا دوباره آن را در دسترس قرار دهید.',
         ],
         'length_value' => [
             'label' => 'Length',

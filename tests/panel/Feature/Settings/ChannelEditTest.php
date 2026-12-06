@@ -1,8 +1,13 @@
 <?php
 
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 use Lunar\Core\Models\Channel;
+use Lunar\Core\Models\Collection;
+use Lunar\Core\Models\Language;
 use Lunar\Core\Models\Order;
+use Lunar\Core\Models\Product;
+use Lunar\Core\Models\Region;
 use Lunar\Core\Models\Staff;
 use Lunar\Tests\Panel\TestCase;
 
@@ -48,6 +53,7 @@ test('the edit screen flags order history', function () {
 test('a channel can be updated', function () {
     $channel = Channel::factory()->create([
         'name' => 'Retail',
+        'handle' => 'retail',
         'url' => 'https://old.example.com',
         'default' => false,
         'status' => 'active',
@@ -63,19 +69,33 @@ test('a channel can be updated', function () {
     $channel->refresh();
 
     expect($channel->name)->toBe('Retail Store');
-    expect($channel->handle)->toBe('retail-store');
+    expect($channel->handle)->toBe('retail');
     expect($channel->url)->toBe('https://new.example.com');
     expect((string) $channel->status)->toBe('inactive');
 });
 
-test('renaming a channel onto another channel handle is rejected', function () {
+test('renaming a channel keeps its handle', function () {
+    $channel = Channel::factory()->create(['name' => 'QA Wholesale', 'handle' => 'qa-wholesale', 'default' => false]);
+
+    $this->put(route('panel.settings.channels.update', $channel), [
+        'name' => 'QA Wholesale 2',
+    ])->assertSessionHasNoErrors()
+        ->assertRedirect(route('panel.settings.channels.index'));
+
+    expect($channel->fresh()->name)->toBe('QA Wholesale 2');
+    expect($channel->fresh()->handle)->toBe('qa-wholesale');
+});
+
+test('a channel can be renamed to a name whose slug is another channel handle', function () {
     Channel::factory()->create(['name' => 'Webstore', 'handle' => 'webstore']);
     $channel = Channel::factory()->create(['name' => 'Retail', 'handle' => 'retail']);
 
     $this->put(route('panel.settings.channels.update', $channel), [
         'name' => 'Webstore',
-    ])->assertSessionHasErrors('name');
+    ])->assertSessionHasNoErrors()
+        ->assertRedirect(route('panel.settings.channels.index'));
 
+    expect($channel->fresh()->name)->toBe('Webstore');
     expect($channel->fresh()->handle)->toBe('retail');
 });
 
@@ -145,6 +165,35 @@ test('a channel with order history cannot be deleted and shows a flash error', f
         ->delete(route('panel.settings.channels.destroy', $channel))
         ->assertRedirect(route('panel.settings.channels.edit', $channel))
         ->assertSessionHas('error', 'Cannot delete a channel with order history.');
+
+    expect(Channel::find($channel->id))->not->toBeNull();
+});
+
+test('a channel that products and collections are attached to can be deleted', function () {
+    Language::factory()->create(['default' => true]);
+    $channel = Channel::factory()->create(['default' => false]);
+    $product = Product::factory()->create();
+    $collection = Collection::factory()->create();
+
+    expect($product->channels()->whereKey($channel->id)->exists())->toBeTrue()
+        ->and($collection->channels()->whereKey($channel->id)->exists())->toBeTrue();
+
+    $this->delete(route('panel.settings.channels.destroy', $channel))
+        ->assertRedirect(route('panel.settings.channels.index'))
+        ->assertSessionHas('success');
+
+    expect(Channel::find($channel->id))->toBeNull()
+        ->and(DB::table(config('lunar.database.table_prefix').'channelables')->where('channel_id', $channel->id)->exists())->toBeFalse();
+});
+
+test('a channel that a region uses cannot be deleted and shows a flash error', function () {
+    $channel = Channel::factory()->create(['default' => false]);
+    Region::factory()->create(['channel_id' => $channel->id]);
+
+    $this->from(route('panel.settings.channels.edit', $channel))
+        ->delete(route('panel.settings.channels.destroy', $channel))
+        ->assertRedirect(route('panel.settings.channels.edit', $channel))
+        ->assertSessionHas('error', __('panel::channels.delete_blocked_in_use'));
 
     expect(Channel::find($channel->id))->not->toBeNull();
 });

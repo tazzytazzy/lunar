@@ -16,6 +16,16 @@ export interface FulfilmentLineData {
     tax: { label: string; amount: string | null }[];
     total: string | null;
     notes: string | null;
+    part_of?: string | null;
+    components?: OrderLineComponentData[];
+}
+
+export interface OrderLineComponentData {
+    id: number;
+    description: string | null;
+    option: string | null;
+    identifier: string | null;
+    quantity: number;
 }
 
 export interface FulfilmentTrackingData {
@@ -68,6 +78,7 @@ export interface FulfilmentData {
         release: boolean;
         cancel: boolean;
     };
+    change_methods: FulfilmentMethodTarget[];
     merge_targets: { id: number; reference: string; quantity: number }[];
     urls: {
         ship: string;
@@ -81,8 +92,22 @@ export interface FulfilmentData {
         release: string;
         cancel: string;
         location: string;
+        method: string;
         trackings: string;
     };
+}
+
+export interface FulfilmentMethodTarget {
+    key: string;
+    label: string;
+    requires_delivery: boolean;
+    location_id: number | null;
+}
+
+export interface PickupLocationData {
+    id: number;
+    name: string;
+    lines: string[];
 }
 
 export interface RefundableLineData extends FulfilmentLineData {
@@ -115,4 +140,5 @@ export interface CarrierData {
 export interface LocationData {
     id: number;
     name: string;
+    accepts_pickup: boolean;
 }

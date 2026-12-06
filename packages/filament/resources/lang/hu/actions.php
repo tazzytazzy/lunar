@@ -71,6 +71,7 @@ return [
         'refund' => [
             'label' => 'Refund',
             'modal_heading' => 'Refund payment',
+            'notify' => 'Értesítés küldése a vásárlónak',
             'confirm' => [
                 'helper_text' => 'I confirm I want to refund this amount.',
             ],
@@ -88,6 +89,16 @@ return [
             'notification' => [
                 'success' => 'Capture successful.',
                 'error' => 'Capture failed.',
+            ],
+        ],
+        'record_payment' => [
+            'label' => 'Fizetés rögzítése',
+            'modal_heading' => 'A rendelés után beérkezett fizetés rögzítése',
+            'reference' => [
+                'label' => 'Hivatkozás',
+            ],
+            'notification' => [
+                'success' => 'Fizetés rögzítve.',
             ],
         ],
         'place_on_hold' => [
@@ -205,6 +216,19 @@ return [
             ],
             'notification' => [
                 'success' => 'Stock adjusted.',
+            ],
+        ],
+        'set_incoming_stock' => [
+            'label' => 'Beérkező készlet beállítása',
+            'modal_heading' => 'Beérkező készlet beállítása',
+            'fields' => [
+                'incoming' => [
+                    'label' => 'Beérkező',
+                    'helper_text' => 'Az alapértelmezett helyszínre várt egységek. Felülírja a jelenlegi értéket.',
+                ],
+            ],
+            'notification' => [
+                'success' => 'Beérkező készlet frissítve.',
             ],
         ],
         'map_variants_to_options' => [

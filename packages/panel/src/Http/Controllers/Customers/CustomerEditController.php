@@ -2,9 +2,9 @@
 
 namespace Lunar\Panel\Http\Controllers\Customers;
 
+use Carbon\CarbonInterface;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 use Inertia\Inertia;
 use Inertia\Response;
 use Lunar\Core\Contracts\Actions\Customers\DeletesCustomer;
@@ -85,12 +85,16 @@ class CustomerEditController
 
         $placedOrders = $customer->orders()->whereNotNull('placed_at');
 
-        $orderCount = (clone $placedOrders)->count();
+        // Lifetime stats leave cancelled orders out; the order history below
+        // still lists them.
+        $countedOrders = (clone $placedOrders)->whereNull('cancelled_at');
+
+        $orderCount = (clone $countedOrders)->count();
 
         // Lifetime spend reported in the default currency; per-order totals are
         // stored in the order's own currency, so divide by the exchange rate
         // captured when the order was placed.
-        $totalSpend = (int) round((float) (clone $placedOrders)
+        $totalSpend = (int) round((float) (clone $countedOrders)
             ->selectRaw('COALESCE(SUM(total / NULLIF(exchange_rate, 0)), 0) AS spend')
             ->value('spend'));
 
@@ -98,7 +102,7 @@ class CustomerEditController
             'orders' => $orderCount,
             'totalSpend' => null,
             'avgOrder' => null,
-            'latestOrderAt' => (clone $placedOrders)->max('placed_at'),
+            'latestOrderAt' => (clone $countedOrders)->max('placed_at'),
         ];
 
         if ($orderCount && ($defaultCurrency = Currency::getDefault())) {
@@ -149,6 +153,7 @@ class CustomerEditController
             'draft' => $draft ? [
                 'data' => $draft->data,
                 'updated_at' => $draft->updated_at?->toJSON(),
+                'version' => (int) $draft->version,
             ] : null,
             'urls' => [
                 'index' => route('panel.customers.index'),
@@ -157,7 +162,6 @@ class CustomerEditController
                 'destroy' => route('panel.customers.destroy', $customer),
                 'addressesStore' => route('panel.customers.addresses.store', $customer),
                 'usersStore' => route('panel.customers.users.store', $customer),
-                'notesUpdate' => route('panel.customers.notes.update', $customer),
                 'draft' => route('panel.customers.draft.update', $customer),
                 'draftCommit' => route('panel.customers.draft.commit', $customer),
             ],
@@ -165,11 +169,11 @@ class CustomerEditController
     }
 
     /**
-     * Placed-order value bucketed over the requested chart range, zero-filled
-     * and valued in the default currency — the same basis as the lifetime
-     * stats, so the chart and the stats card always agree. Bucketing happens
-     * in PHP: a single customer's order count is small, and it avoids
-     * cross-database date-formatting SQL.
+     * Placed, not-cancelled order value bucketed over the requested chart
+     * range, zero-filled and valued in the default currency — the same basis
+     * as the lifetime stats, so the chart and the stats card always agree.
+     * Bucketing happens in PHP: a single customer's order count is small, and
+     * it avoids cross-database date-formatting SQL.
      *
      * @return array{range: string, buckets: array<int, array{label: string, value: float|int, display: string}>}
      */
@@ -193,13 +197,13 @@ class CustomerEditController
         };
         $start = $start->subMonths($months - $stepMonths);
 
-        $bucketKey = fn (Carbon $date): string => match ($bucket) {
+        $bucketKey = fn (CarbonInterface $date): string => match ($bucket) {
             'month' => $date->format('Y-m'),
             'quarter' => $date->year.'-'.$date->quarter,
             'year' => (string) $date->year,
         };
 
-        $bucketLabel = fn (Carbon $date): string => match ($bucket) {
+        $bucketLabel = fn (CarbonInterface $date): string => match ($bucket) {
             'month' => $date->translatedFormat('M y'),
             'quarter' => 'Q'.$date->quarter.' '.$date->year,
             'year' => (string) $date->year,
@@ -207,6 +211,7 @@ class CustomerEditController
 
         $spendByBucket = $customer->orders()
             ->whereNotNull('placed_at')
+            ->whereNull('cancelled_at')
             ->where('placed_at', '>=', $start)
             ->get(['placed_at', 'total', 'exchange_rate'])
             ->groupBy(fn (Order $order) => $bucketKey($order->placed_at))
@@ -218,7 +223,9 @@ class CustomerEditController
 
         $buckets = [];
 
-        for ($date = $start->copy(); $date->lessThanOrEqualTo(now()); $date->addMonths($stepMonths)) {
+        // Reassigned rather than mutated so this also works when the app opts
+        // into immutable dates (Date::use(CarbonImmutable::class)).
+        for ($date = $start->copy(); $date->lessThanOrEqualTo(now()); $date = $date->addMonths($stepMonths)) {
             $minor = $spendByBucket[$bucketKey($date)] ?? 0;
 
             $buckets[] = [

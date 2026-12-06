@@ -71,6 +71,7 @@ return [
         'refund' => [
             'label' => 'Refund',
             'modal_heading' => 'Refund payment',
+            'notify' => 'ارسال اطلاع‌رسانی به مشتری',
             'confirm' => [
                 'helper_text' => 'I confirm I want to refund this amount.',
             ],
@@ -88,6 +89,16 @@ return [
             'notification' => [
                 'success' => 'Capture successful.',
                 'error' => 'Capture failed.',
+            ],
+        ],
+        'record_payment' => [
+            'label' => 'ثبت پرداخت',
+            'modal_heading' => 'ثبت پرداختی که پس از تسویه دریافت شده است',
+            'reference' => [
+                'label' => 'مرجع',
+            ],
+            'notification' => [
+                'success' => 'پرداخت ثبت شد.',
             ],
         ],
         'place_on_hold' => [
@@ -205,6 +216,19 @@ return [
             ],
             'notification' => [
                 'success' => 'Stock adjusted.',
+            ],
+        ],
+        'set_incoming_stock' => [
+            'label' => 'تنظیم موجودی ورودی',
+            'modal_heading' => 'تنظیم موجودی ورودی',
+            'fields' => [
+                'incoming' => [
+                    'label' => 'ورودی',
+                    'helper_text' => 'واحدهایی که مکان پیش‌فرض انتظار دریافت آن‌ها را دارد. این مقدار جایگزین رقم فعلی می‌شود.',
+                ],
+            ],
+            'notification' => [
+                'success' => 'موجودی ورودی به‌روزرسانی شد.',
             ],
         ],
         'map_variants_to_options' => [

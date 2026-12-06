@@ -71,6 +71,7 @@ return [
         'refund' => [
             'label' => 'Refund',
             'modal_heading' => 'Refund payment',
+            'notify' => 'Trimite o notificare clientului',
             'confirm' => [
                 'helper_text' => 'I confirm I want to refund this amount.',
             ],
@@ -88,6 +89,16 @@ return [
             'notification' => [
                 'success' => 'Capture successful.',
                 'error' => 'Capture failed.',
+            ],
+        ],
+        'record_payment' => [
+            'label' => 'Înregistrează plata',
+            'modal_heading' => 'Înregistrează o plată primită după finalizarea comenzii',
+            'reference' => [
+                'label' => 'Referință',
+            ],
+            'notification' => [
+                'success' => 'Plata a fost înregistrată.',
             ],
         ],
         'place_on_hold' => [
@@ -205,6 +216,19 @@ return [
             ],
             'notification' => [
                 'success' => 'Stock adjusted.',
+            ],
+        ],
+        'set_incoming_stock' => [
+            'label' => 'Setează stocul în curs de sosire',
+            'modal_heading' => 'Setează stocul în curs de sosire',
+            'fields' => [
+                'incoming' => [
+                    'label' => 'În curs de sosire',
+                    'helper_text' => 'Unitățile pe care locația implicită le așteaptă. Înlocuiește valoarea curentă.',
+                ],
+            ],
+            'notification' => [
+                'success' => 'Stocul în curs de sosire a fost actualizat.',
             ],
         ],
         'map_variants_to_options' => [

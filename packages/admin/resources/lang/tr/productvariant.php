@@ -29,7 +29,7 @@ return [
             'title' => 'Envanter',
         ],
         'shipping' => [
-            'title' => 'Kargo',
+            'title' => 'Karşılama',
         ],
     ],
     'form' => [
@@ -47,17 +47,6 @@ return [
         ],
         'stock' => [
             'label' => 'Stokta',
-        ],
-        'backorder' => [
-            'label' => 'Sipariş Üzerine',
-        ],
-        'selling_policy' => [
-            'label' => 'Satış Politikası',
-            'options' => [
-                'always' => 'Her Zaman',
-                'in_stock' => 'Stokta',
-                'in_stock_or_on_backorder' => 'Stokta veya Sipariş Üzerine',
-            ],
         ],
         'unit_quantity' => [
             'label' => 'Birim Miktarı',

@@ -71,6 +71,7 @@ return [
         'refund' => [
             'label' => 'Refund',
             'modal_heading' => 'Refund payment',
+            'notify' => 'إرسال إشعار إلى العميل',
             'confirm' => [
                 'helper_text' => 'I confirm I want to refund this amount.',
             ],
@@ -88,6 +89,16 @@ return [
             'notification' => [
                 'success' => 'Capture successful.',
                 'error' => 'Capture failed.',
+            ],
+        ],
+        'record_payment' => [
+            'label' => 'تسجيل دفعة',
+            'modal_heading' => 'تسجيل دفعة تم استلامها بعد إتمام الطلب',
+            'reference' => [
+                'label' => 'المرجع',
+            ],
+            'notification' => [
+                'success' => 'تم تسجيل الدفعة.',
             ],
         ],
         'place_on_hold' => [
@@ -205,6 +216,19 @@ return [
             ],
             'notification' => [
                 'success' => 'Stock adjusted.',
+            ],
+        ],
+        'set_incoming_stock' => [
+            'label' => 'تعيين المخزون الوارد',
+            'modal_heading' => 'تعيين المخزون الوارد',
+            'fields' => [
+                'incoming' => [
+                    'label' => 'الوارد',
+                    'helper_text' => 'الوحدات المتوقع وصولها إلى الموقع الافتراضي. يحل هذا محل الرقم الحالي.',
+                ],
+            ],
+            'notification' => [
+                'success' => 'تم تحديث المخزون الوارد.',
             ],
         ],
         'map_variants_to_options' => [

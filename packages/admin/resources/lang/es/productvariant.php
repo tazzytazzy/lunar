@@ -29,7 +29,7 @@ return [
             'title' => 'Inventario',
         ],
         'shipping' => [
-            'title' => 'Envío',
+            'title' => 'Cumplimiento',
         ],
     ],
     'form' => [
@@ -47,17 +47,6 @@ return [
         ],
         'stock' => [
             'label' => 'En Stock',
-        ],
-        'backorder' => [
-            'label' => 'En Pedido Pendiente',
-        ],
-        'selling_policy' => [
-            'label' => 'Política de venta',
-            'options' => [
-                'always' => 'Siempre',
-                'in_stock' => 'En Stock',
-                'in_stock_or_on_backorder' => 'En Stock o en Pedido Pendiente',
-            ],
         ],
         'unit_quantity' => [
             'label' => 'Cantidad por Unidad',

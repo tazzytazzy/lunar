@@ -6,6 +6,7 @@ use Livewire\Livewire;
 use Lunar\Admin\Filament\Resources\OrderResource\Pages\Components\OrderFulfilments;
 use Lunar\Core\Enums\NotificationScope;
 use Lunar\Core\Facades\OrderNotifications;
+use Lunar\Core\Models\Country;
 use Lunar\Core\Models\Currency;
 use Lunar\Core\Models\Fulfilment;
 use Lunar\Core\Models\Language;
@@ -33,7 +34,7 @@ beforeEach(function () {
 
     $currency = Currency::factory()->create(['default' => true]);
     Language::factory()->create(['default' => true, 'code' => 'en']);
-    Location::factory()->default()->create();
+    Location::factory()->default()->acceptsPickup()->create();
 
     $this->order = Order::factory()->create(['currency_code' => $currency->code]);
     $this->line = OrderLine::factory()->create([
@@ -235,6 +236,63 @@ it('changes a fulfilment location', function () {
     expect($fulfilment->refresh()->location_id)->toBe($other->id);
 });
 
+it('offers a change to each other method the fulfilment supports', function () {
+    $fulfilment = $this->order->createFulfilment([$this->line->id => 2], ['method' => 'shipping']);
+
+    $component = new OrderFulfilments;
+    $component->record = $this->order;
+
+    $actions = $component->moreActions($fulfilment->refresh()->load('lines.orderLine.purchasable'));
+
+    expect($actions)->toHaveKey('changeMethod.pickup')
+        ->and($actions)->not->toHaveKey('changeMethod.shipping')
+        ->and($actions)->not->toHaveKey('changeMethod.digital');
+});
+
+it('changes a delivery to pickup at the chosen location', function () {
+    $counter = Location::factory()->acceptsPickup()->create();
+    $fulfilment = $this->order->createFulfilment([$this->line->id => 5], ['method' => 'shipping']);
+
+    Livewire::test(OrderFulfilments::class, ['record' => $this->order])
+        ->callAction('changeMethod', data: ['location' => $counter->id], arguments: ['fulfilment' => $fulfilment->id, 'method' => 'pickup'])
+        ->assertHasNoActionErrors();
+
+    $pickup = $this->order->fulfilments()->sole();
+
+    expect($pickup->method)->toBe('pickup')
+        ->and($pickup->location_id)->toBe($counter->id);
+});
+
+it('only offers locations that accept pickup for a change to pickup', function () {
+    $closed = Location::factory()->create();
+    $fulfilment = $this->order->createFulfilment([$this->line->id => 5], ['method' => 'shipping']);
+
+    Livewire::test(OrderFulfilments::class, ['record' => $this->order])
+        ->callAction('changeMethod', data: ['location' => $closed->id], arguments: ['fulfilment' => $fulfilment->id, 'method' => 'pickup'])
+        ->assertHasActionErrors(['location']);
+
+    expect($this->order->fulfilments()->sole()->method)->toBe('shipping');
+});
+
+it('changes a pickup to shipping with the address entered in the same step', function () {
+    $country = Country::factory()->create();
+    $fulfilment = $this->order->createFulfilment([$this->line->id => 5], ['method' => 'pickup']);
+
+    Livewire::test(OrderFulfilments::class, ['record' => $this->order])
+        ->callAction('changeMethod', data: [
+            'address' => [
+                'first_name' => 'Ada',
+                'line_one' => '1 Analytical Way',
+                'city' => 'London',
+                'country_id' => $country->id,
+            ],
+        ], arguments: ['fulfilment' => $fulfilment->id, 'method' => 'shipping'])
+        ->assertHasNoActionErrors();
+
+    expect($this->order->fulfilments()->sole()->method)->toBe('shipping')
+        ->and($this->order->shippingAddress()->sole()->line_one)->toBe('1 Analytical Way');
+});
+
 it('lists the states a pending fulfilment can move to', function () {
     $fulfilment = $this->order->createFulfilment([$this->line->id => 2]);
 
@@ -332,28 +390,28 @@ it('returns a shipped fulfilment', function () {
     expect((string) $fulfilment->refresh()->state)->toBe('returned');
 });
 
-it('fulfils a collection parcel via the no-tracking fulfil action', function () {
-    $fulfilment = $this->order->createFulfilment([$this->line->id => 5], ['method' => 'collection']);
+it('fulfils a pickup parcel via the no-tracking fulfil action', function () {
+    $fulfilment = $this->order->createFulfilment([$this->line->id => 5], ['method' => 'pickup']);
 
     Livewire::test(OrderFulfilments::class, ['record' => $this->order])
         ->callAction('fulfil', arguments: ['fulfilment' => $fulfilment->id])
         ->assertHasNoActionErrors();
 
-    expect((string) $fulfilment->refresh()->state)->toBe('collected')
+    expect((string) $fulfilment->refresh()->state)->toBe('picked-up')
         ->and($fulfilment->shipped_at)->not->toBeNull();
 });
 
-it('routes the terminal status to fulfil for collection and ship for shipping', function () {
+it('routes the terminal status to fulfil for pickup and ship for shipping', function () {
     $component = Livewire::test(OrderFulfilments::class, ['record' => $this->order])->instance();
 
-    $collection = $this->order->createFulfilment([$this->line->id => 2], ['method' => 'collection']);
+    $pickup = $this->order->createFulfilment([$this->line->id => 2], ['method' => 'pickup']);
     $shipping = $this->order->createFulfilment([$this->line->id => 2]);
 
-    $collectionTransitions = $component->statusTransitions($collection->refresh()->load('lines'));
+    $pickupTransitions = $component->statusTransitions($pickup->refresh()->load('lines'));
     $shippingTransitions = $component->statusTransitions($shipping->refresh()->load('lines'));
 
-    expect($collectionTransitions->firstWhere('name', 'collected')['action'])->toBe('fulfil')
-        ->and($collectionTransitions->pluck('name'))->not->toContain('shipped')
+    expect($pickupTransitions->firstWhere('name', 'picked-up')['action'])->toBe('fulfil')
+        ->and($pickupTransitions->pluck('name'))->not->toContain('shipped')
         ->and($shippingTransitions->firstWhere('name', 'shipped')['action'])->toBe('ship');
 });
 
@@ -361,6 +419,7 @@ it('shows the notify toggle on the ship modal only when a shipped notification i
     $fulfilment = $this->order->createFulfilment([$this->line->id => 1]);
 
     // Nothing registered for the shipped state — progressive disclosure hides it.
+    OrderNotifications::forget('order-shipped');
     Livewire::test(OrderFulfilments::class, ['record' => $this->order])
         ->mountAction('ship', arguments: ['fulfilment' => $fulfilment->id])
         ->assertSchemaComponentDoesNotExist('notify');
@@ -375,6 +434,9 @@ it('shows the notify toggle on the ship modal only when a shipped notification i
 it('sends the per-parcel notification when shipping with the notify toggle on', function () {
     OrderNotifications::register('shipped', AdminShipNotification::class, on: ['shipped'], scope: NotificationScope::Fulfilment);
     NotificationFacade::fake();
+
+    // Draft orders never email; place it quietly so the setup sends nothing.
+    $this->order->updateQuietly(['placed_at' => now()]);
 
     $fulfilment = $this->order->createFulfilment([$this->line->id => 1]);
 

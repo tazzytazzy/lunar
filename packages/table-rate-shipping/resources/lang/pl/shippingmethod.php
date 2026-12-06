@@ -45,8 +45,12 @@ return [
             'label' => 'Typ',
             'options' => [
                 'ship-by' => 'Standard',
-                'collection' => 'Odbiór osobisty',
+                'pickup' => 'Odbiór osobisty',
             ],
+        ],
+        'pickup_location' => [
+            'label' => 'Miejsce odbioru',
+            'helper_text' => 'Pozostaw puste, aby użyć lokalizacji domyślnej.',
         ],
         'stock_available' => [
             'label' => 'Wszystkie produkty w koszyku muszą być dostępne',
@@ -73,7 +77,7 @@ return [
             'label' => 'Typ',
             'options' => [
                 'ship-by' => 'Standard',
-                'collection' => 'Odbiór osobisty',
+                'pickup' => 'Odbiór osobisty',
             ],
         ],
     ],

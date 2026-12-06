@@ -1,6 +1,7 @@
 <?php
 
 use Inertia\Testing\AssertableInertia as Assert;
+use Lunar\Core\Models\Country;
 use Lunar\Core\Models\Language;
 use Lunar\Core\Models\Location;
 use Lunar\Core\Models\ProductVariant;
@@ -86,6 +87,29 @@ test('a location can be updated', function () {
     expect($location->fresh()->name)->toBe('Main warehouse');
 });
 
+test('a location can start and stop accepting pickup', function () {
+    $location = Location::factory()->create(['name' => 'Main']);
+
+    $update = fn (array $data) => $this->put(route('panel.settings.locations.update', $location), [
+        'name' => 'Main',
+        'handle' => $location->handle,
+        ...$data,
+    ])->assertSessionHas('success');
+
+    $update(['accepts_pickup' => true]);
+    expect($location->fresh()->accepts_pickup)->toBeTrue();
+
+    // Leaving the flag out of an update keeps it.
+    $update([]);
+    expect($location->fresh()->accepts_pickup)->toBeTrue();
+
+    $update(['accepts_pickup' => false]);
+    expect($location->fresh()->accepts_pickup)->toBeFalse();
+
+    $this->get(route('panel.settings.locations.edit', $location))
+        ->assertInertia(fn (Assert $page) => $page->where('location.accepts_pickup', false));
+});
+
 test('unsetting default on the default location is rejected with a flash error', function () {
     $location = Location::factory()->create(['default' => true]);
 
@@ -137,4 +161,40 @@ test('an unused location can be deleted', function () {
         ->assertSessionHas('success');
 
     expect(Location::find($location->id))->toBeNull();
+});
+
+test('a location address can be updated and is shown on the edit page', function () {
+    $location = Location::factory()->create(['name' => 'Store', 'default' => false]);
+    $country = Country::factory()->create();
+
+    $this->put(route('panel.settings.locations.update', $location), [
+        'name' => 'Store',
+        'handle' => $location->handle,
+        'line_one' => '1 High Street',
+        'city' => 'Leeds',
+        'postcode' => 'LS1 1AA',
+        'country_id' => $country->id,
+        'contact_phone' => '0113 000000',
+    ])->assertSessionHas('success');
+
+    expect($location->fresh())
+        ->line_one->toBe('1 High Street')
+        ->city->toBe('Leeds')
+        ->country->id->toBe($country->id);
+
+    $this->get(route('panel.settings.locations.edit', $location))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('location.line_one', '1 High Street')
+            ->where('location.country_id', $country->id)
+            ->has('countries', 1));
+});
+
+test('a location address rejects an unknown country', function () {
+    $location = Location::factory()->create();
+
+    $this->put(route('panel.settings.locations.update', $location), [
+        'name' => $location->name,
+        'handle' => $location->handle,
+        'country_id' => 999999,
+    ])->assertSessionHasErrors('country_id');
 });

@@ -2,10 +2,12 @@
 
 namespace Lunar\Panel\Http\Middleware;
 
+use Closure;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
+use Lunar\Panel\Forms\FormSlices;
 use Lunar\Panel\PanelManager;
 use Lunar\Panel\Support\Gravatar;
 
@@ -13,7 +15,26 @@ class HandlePanelInertiaRequests extends Middleware
 {
     protected $rootView = 'panel::app';
 
-    public function __construct(protected PanelManager $manager) {}
+    public function __construct(
+        protected PanelManager $manager,
+        protected FormSlices $formSlices,
+    ) {}
+
+    /**
+     * Record each Inertia page visit as the session's previous URL. Laravel
+     * records only full page loads, and Inertia visits are XHR, so an action
+     * answering with back() from a browser that sends no Referer header
+     * (privacy settings, some embedded views) would land on the site root
+     * instead of the page it came from.
+     */
+    public function handle(Request $request, Closure $next)
+    {
+        if ($request->isMethod('GET') && $request->header('X-Inertia') && ! $request->prefetch() && $request->hasSession()) {
+            $request->session()->setPreviousUrl($request->fullUrl());
+        }
+
+        return parent::handle($request, $next);
+    }
 
     /** @return array<string, mixed> */
     public function share(Request $request): array
@@ -54,7 +75,28 @@ class HandlePanelInertiaRequests extends Middleware
             'visitedRecord' => fn () => ($record = $this->currentRecord($request))
                 ? $this->manager->resolveSearchSources()->rowFor($record)
                 : null,
+            // Prefixed current values of every form slice on the page's
+            // record, so the page's form can seed them without each edit
+            // controller knowing which slices apply.
+            'formSliceValues' => fn () => $this->formSliceValues($request),
         ]);
+    }
+
+    /**
+     * Slice values for the page's form target: the deepest route-bound
+     * model, the same record EditDraftController drafts (a product's variant
+     * on the variant page, not the product). Empty when nothing is bound or
+     * the model has no slices; create pages, which bind nothing, pass their
+     * own for a fresh instance.
+     *
+     * @return array<string, mixed>|object
+     */
+    protected function formSliceValues(Request $request): array|object
+    {
+        $record = collect($request->route()?->parameters() ?? [])
+            ->last(fn (mixed $parameter): bool => $parameter instanceof Model);
+
+        return $record ? ($this->formSlices->values($record) ?: (object) []) : (object) [];
     }
 
     protected function currentPagePrefix(Request $request): string

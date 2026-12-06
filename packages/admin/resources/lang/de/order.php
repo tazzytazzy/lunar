@@ -191,6 +191,9 @@ return [
         'shipping_address' => [
             'label' => 'Lieferadresse',
         ],
+        'pickup_location' => [
+            'label' => 'Abholort',
+        ],
         'billing_address' => [
             'label' => 'Rechnungsadresse',
         ],
@@ -295,7 +298,7 @@ return [
             'shipped_at' => 'Versendet am',
             'handed_over' => [
                 'shipping' => 'Versendet am',
-                'collection' => 'Abgeholt am',
+                'pickup' => 'Abgeholt am',
                 'digital' => 'Bereitgestellt am',
             ],
             'handed_over_default' => 'Erfüllt am',
@@ -339,7 +342,7 @@ return [
                 'label' => 'Als erfüllt markieren',
                 'modal_heading' => 'Fulfillment als erfüllt markieren',
                 'labels' => [
-                    'collection' => 'Als abgeholt markieren',
+                    'pickup' => 'Als abgeholt markieren',
                 ],
                 'notification' => [
                     'success' => 'Fulfillment als erfüllt markiert.',
@@ -362,6 +365,14 @@ return [
                 'notification' => [
                     'success' => 'Fulfillment-Standort aktualisiert.',
                     'error' => 'Fulfillment-Standort konnte nicht geändert werden.',
+                ],
+            ],
+            'change_method' => [
+                'label' => 'Zu :method wechseln',
+                'address_hint' => 'Diese Bestellung hat keine Lieferadresse. Bitte die Adresse eingeben, an die diese Artikel gesendet werden.',
+                'notification' => [
+                    'success' => 'Fulfillment-Methode geändert.',
+                    'error' => 'Fulfillment-Methode konnte nicht geändert werden.',
                 ],
             ],
             'return' => [

@@ -87,7 +87,12 @@ it('commits drafted targeting through the update action', function () {
     ])->assertOk();
 
     $this->postJson(route('panel.discounts.draft.commit', $discount), [
-        'data' => [],
+        'data' => [
+            'target:limitation' => [
+                'products' => [$product->id],
+                'collections' => [$collection->id],
+            ],
+        ],
         'rebase' => [],
     ])->assertOk();
 
@@ -108,7 +113,7 @@ it('leaves targeting alone when a draft never touches it', function () {
     ])->assertOk();
 
     $this->postJson(route('panel.discounts.draft.commit', $discount), [
-        'data' => [],
+        'data' => ['name' => 'Renamed'],
         'rebase' => [],
     ])->assertOk();
 
@@ -238,4 +243,72 @@ it('gates the target search on the manage-discounts permission', function () {
     $this->actingAs(Staff::factory()->create(['admin' => false]), 'staff')
         ->get(route('panel.discounts.targets.search', $discount))
         ->assertForbidden();
+});
+
+it('leaves customers out of a limitation search that names no kinds', function () {
+    // Customers are an audience, picked in their own card; the applies-to
+    // picker shares the limitation bucket and must never offer them.
+    $discount = Discount::factory()->create(['type' => PercentageOff::class]);
+
+    Brand::factory()->create(['name' => 'Kshlerin Co']);
+    Customer::factory()->create(['title' => null, 'first_name' => 'Ada', 'last_name' => 'Kshlerin']);
+
+    $response = $this->getJson(route('panel.discounts.targets.search', $discount).'?bucket=limitation&q=Kshlerin');
+
+    expect(collect($response->json('data'))->pluck('kind')->unique()->values()->all())->toBe(['brands']);
+});
+
+it('finds customers only when they are asked for', function () {
+    $discount = Discount::factory()->create(['type' => PercentageOff::class]);
+
+    Brand::factory()->create(['name' => 'Kshlerin Co']);
+    $customer = Customer::factory()->create(['title' => null, 'first_name' => 'Ada', 'last_name' => 'Kshlerin']);
+
+    $response = $this->getJson(
+        route('panel.discounts.targets.search', $discount).'?bucket=limitation&q=Kshlerin&kinds[]=customers'
+    );
+
+    expect($response->json('data'))->toBe([
+        ['kind' => 'customers', 'id' => $customer->id, 'label' => 'Ada Kshlerin', 'hint' => $customer->company_name],
+    ]);
+});
+
+it('finds customers by a full name spanning the first and last name', function () {
+    $discount = Discount::factory()->create(['type' => PercentageOff::class]);
+
+    $customer = Customer::factory()->create(['title' => null, 'first_name' => 'Ada', 'last_name' => 'Kshlerin', 'company_name' => null]);
+    Customer::factory()->create(['title' => null, 'first_name' => 'Ada', 'last_name' => 'Lovelace', 'company_name' => null]);
+
+    $search = fn (string $term) => $this->getJson(
+        route('panel.discounts.targets.search', $discount).'?bucket=limitation&kinds[]=customers&q='.rawurlencode($term)
+    )->json('data');
+
+    expect(collect($search('Ada Kshlerin'))->pluck('id')->all())->toBe([$customer->id])
+        ->and($search('Grace Kshlerin'))->toBe([]);
+});
+
+it('commits eligible customers alongside the limitation targets', function () {
+    $discount = Discount::factory()->create(['type' => PercentageOff::class]);
+    $product = Product::factory()->create();
+    $customer = Customer::factory()->create(['title' => null, 'first_name' => 'Ada', 'last_name' => 'Kshlerin']);
+
+    $limitation = ['products' => [$product->id], 'customers' => [$customer->id]];
+
+    $this->patchJson(route('panel.discounts.draft.update', $discount), [
+        'data' => ['target:limitation' => $limitation],
+    ])->assertOk();
+
+    $this->postJson(route('panel.discounts.draft.commit', $discount), [
+        'data' => ['target:limitation' => $limitation],
+        'rebase' => [],
+    ])->assertOk();
+
+    expect($discount->customers()->pluck('lunar_customers.id')->all())->toBe([$customer->id]);
+
+    $this->get(route('panel.discounts.edit', $discount))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('targets.target:limitation.customers', [$customer->id])
+            ->where('targets.target:limitation.products', [$product->id])
+            ->where('targetChips.target:limitation.customers.0.label', 'Ada Kshlerin')
+        );
 });

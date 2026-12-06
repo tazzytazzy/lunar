@@ -191,6 +191,9 @@ return [
         'shipping_address' => [
             'label' => 'Szállítási cím',
         ],
+        'pickup_location' => [
+            'label' => 'Átvételi hely',
+        ],
         'billing_address' => [
             'label' => 'Számlázási cím',
         ],
@@ -295,7 +298,7 @@ return [
             'shipped_at' => 'Kiszállítva',
             'handed_over' => [
                 'shipping' => 'Kiszállítva',
-                'collection' => 'Átvéve',
+                'pickup' => 'Átvéve',
                 'digital' => 'Hozzáférhetővé téve',
             ],
             'handed_over_default' => 'Teljesítve',
@@ -339,7 +342,7 @@ return [
                 'label' => 'Teljesítettnek jelölés',
                 'modal_heading' => 'Teljesítés megjelölése teljesítettként',
                 'labels' => [
-                    'collection' => 'Átvettnek jelölés',
+                    'pickup' => 'Átvettnek jelölés',
                 ],
                 'notification' => [
                     'success' => 'Teljesítés teljesítettként megjelölve.',
@@ -362,6 +365,14 @@ return [
                 'notification' => [
                     'success' => 'Teljesítés telephelye frissítve.',
                     'error' => 'A teljesítés telephelyét nem sikerült módosítani.',
+                ],
+            ],
+            'change_method' => [
+                'label' => 'Váltás erre: :method',
+                'address_hint' => 'Ehhez a rendeléshez nincs szállítási cím. Adja meg a címet, ahová ezeket a tételeket küldeni kell.',
+                'notification' => [
+                    'success' => 'Teljesítési mód módosítva.',
+                    'error' => 'A teljesítési módot nem sikerült módosítani.',
                 ],
             ],
             'return' => [

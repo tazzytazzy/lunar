@@ -45,8 +45,12 @@ return [
             'label' => 'Tip',
             'options' => [
                 'ship-by' => 'Standard',
-                'collection' => 'Ridicare',
+                'pickup' => 'Ridicare',
             ],
+        ],
+        'pickup_location' => [
+            'label' => 'Locație de ridicare',
+            'helper_text' => 'Lasă gol pentru a folosi locația implicită.',
         ],
         'stock_available' => [
             'label' => 'Stocul tuturor articolelor din coș trebuie să fie disponibil',
@@ -73,7 +77,7 @@ return [
             'label' => 'Tip',
             'options' => [
                 'ship-by' => 'Standard',
-                'collection' => 'Ridicare',
+                'pickup' => 'Ridicare',
             ],
         ],
     ],

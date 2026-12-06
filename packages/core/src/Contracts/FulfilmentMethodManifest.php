@@ -53,6 +53,14 @@ interface FulfilmentMethodManifest
     public function get(?string $key): ?FulfilmentMethod;
 
     /**
+     * The registered methods that support the purchasable, that it allows and
+     * that are available, keyed by key, in priority order.
+     *
+     * @return Collection<string, FulfilmentMethod>
+     */
+    public function supporting(Purchasable $purchasable): Collection;
+
+    /**
      * The union of every registered method's states.
      *
      * @return array<class-string<FulfilmentState>>
@@ -73,4 +81,12 @@ interface FulfilmentMethodManifest
      * @return list<string>
      */
     public function stateNamesIn(FulfilmentStateCategory $category): array;
+
+    /**
+     * State names whose goods have gone to the customer: the `Fulfilled` and
+     * `Returned` categories across every registered method.
+     *
+     * @return array<int, string>
+     */
+    public function dispatchedStateNames(): array;
 }

@@ -37,7 +37,7 @@ php artisan migrate
 | Infolist entries | `Lunar\Filament\Infolists\Components\*` | `Tags`, `Transaction` |
 | Resource schemas | `Lunar\Filament\Schemas\{Model}\{Model}Form` | `ProductForm`, `OrderForm`, `BrandForm`, `LocationForm`, `RegionForm`, … (22 models) |
 | Resource tables | `Lunar\Filament\Tables\{Model}\{Model}Table` | `ProductTable`, `OrderTable`, … |
-| Relation managers | `Lunar\Filament\RelationManagers\{Model}\*` | Customer addresses, Discount conditions, ProductOption values, … |
+| Relation managers | `Lunar\Filament\RelationManagers\{Model}\*` | Customer addresses, Discount conditions and coupons, ProductOption values, … |
 | Actions | `Lunar\Filament\Actions\{Subject}\*Action` | `RefundOrderAction`, `CaptureOrderAction`, `DuplicateProductAction`, `PublishProductsBulkAction` |
 | Global-search descriptors | `Lunar\Filament\GlobalSearch\*GlobalSearch` | `OrderGlobalSearch`, `ProductGlobalSearch`, `CustomerGlobalSearch` |
 | Dashboard widgets | `Lunar\Filament\Widgets\*` | `OrderStatsOverview`, `OrdersSalesChart`, `LatestOrdersTable` |
@@ -235,7 +235,7 @@ TranslatedTextColumn::make('attribute_data.name')
 
 ### `ThumbnailImageColumn`
 
-Renders a square thumbnail resolved from a closure:
+Resolves the cell state from `resolveThumbnailUrlUsing()`, or from the record's `getThumbnailImage()` when no callback is set. Return an absolute URL, a root-relative URL (made absolute with `url()`), a `data:` URI, or a path on the column disk. A blank value falls through to `defaultImageUrl()`.
 
 ```php
 use Lunar\Filament\Tables\Columns\ThumbnailImageColumn;

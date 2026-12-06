@@ -8,20 +8,26 @@ use Lunar\Admin\Filament\Resources\CustomerResource;
 use Lunar\Admin\Filament\Resources\OrderResource\Pages\ManageOrder;
 use Lunar\Admin\Livewire\Components\ActivityLogFeed as ActivityLogFeedComponent;
 use Lunar\Core\DataObjects\PriceValue;
+use Lunar\Core\Enums\PaymentTerms;
 use Lunar\Core\Facades\OrderNotifications;
+use Lunar\Core\Facades\Payments;
 use Lunar\Core\Facades\Pricing;
 use Lunar\Core\Models\Country;
 use Lunar\Core\Models\Currency;
 use Lunar\Core\Models\Customer;
 use Lunar\Core\Models\Language;
+use Lunar\Core\Models\Location;
 use Lunar\Core\Models\Order;
 use Lunar\Core\Models\OrderAddress;
 use Lunar\Core\Models\Price as ModelsPrice;
 use Lunar\Core\Models\ProductVariant;
 use Lunar\Core\Models\Transaction;
+use Lunar\Core\Notifications\RefundIssued;
+use Lunar\Core\States\Order\Payment\PartiallyPaid;
 use Lunar\Core\ValueObjects\Cart\TaxBreakdown;
 use Lunar\Core\ValueObjects\Cart\TaxBreakdownAmount;
 use Lunar\Tests\Admin\Feature\Filament\TestCase;
+use Lunar\Tests\Core\Stubs\TestPaymentDriver;
 
 uses(TestCase::class)
     ->group('resource.order');
@@ -202,8 +208,27 @@ it('renders the order page when an address has no country', function () {
     ])->assertSuccessful();
 });
 
+it('shows the pickup location alongside the shipping address', function () {
+    $counter = Location::factory()->create(['name' => 'Dartford Counter', 'line_one' => '1 High Street']);
+    $this->order->update(['pickup_location_id' => $counter->id]);
+
+    Livewire::test(ManageOrder::class, [
+        'record' => $this->order->getRouteKey(),
+    ])
+        ->assertSee(__('lunarpanel::order.infolist.pickup_location.label'))
+        ->assertSee('Dartford Counter')
+        ->assertSee('1 High Street')
+        ->assertSee(__('lunarpanel::order.infolist.shipping_address.label'));
+});
+
+it('hides the pickup location when nothing is picked up', function () {
+    Livewire::test(ManageOrder::class, [
+        'record' => $this->order->getRouteKey(),
+    ])->assertDontSee(__('lunarpanel::order.infolist.pickup_location.label'));
+});
+
 it('hides the notify customer action while no notifications are registered', function () {
-    OrderNotifications::forget('order-update');
+    OrderNotifications::forget(...array_keys(OrderNotifications::sendable()));
 
     Livewire::test(ManageOrder::class, [
         'record' => $this->order->getRouteKey(),
@@ -280,4 +305,62 @@ it('does not display numeric order meta values as yes/no', function () {
         ->assertSchemaComponentStateSet('meta.meta_parcel_count', 1)
         ->assertSchemaComponentStateSet('meta.meta_failed_attempts', 0)
         ->assertSchemaComponentStateSet('meta.meta_floor', '1');
+});
+
+it('refunds with or without emailing the customer, as the notify toggle says', function (bool $notify) {
+    Payments::extend('testing', fn ($app) => $app->make(TestPaymentDriver::class));
+    NotificationFacade::fake();
+
+    $this->order->updateQuietly(['placed_at' => now(), 'total' => 5000]);
+
+    $capture = $this->order->transactions()->create([
+        'type' => 'capture', 'success' => true, 'amount' => 5000,
+        'driver' => 'testing', 'reference' => 'CAP-1', 'status' => 'settled',
+    ]);
+
+    Livewire::test(ManageOrder::class, ['record' => $this->order->getRouteKey()])
+        ->assertActionExists('refund')
+        ->callAction('refund', data: [
+            'transaction' => $capture->id,
+            'amount' => '10.00',
+            'confirm' => true,
+            'notify' => $notify,
+        ])
+        ->assertHasNoActionErrors();
+
+    expect($this->order->transactions()->whereType('refund')->where('success', true)->exists())->toBeTrue();
+
+    $notify
+        ? NotificationFacade::assertSentTo($this->order->fresh(), RefundIssued::class)
+        : NotificationFacade::assertNotSentTo($this->order->fresh(), RefundIssued::class);
+})->with(['notify on' => [true], 'notify off' => [false]]);
+
+it('records a payment taken after checkout', function () {
+    $this->order->updateQuietly(['placed_at' => now(), 'total' => 5000, 'payment_terms' => PaymentTerms::OnAccount]);
+
+    Livewire::test(ManageOrder::class, ['record' => $this->order->getRouteKey()])
+        ->assertActionVisible('record_payment')
+        ->callAction('record_payment', data: [
+            'amount' => '20.00',
+            'reference' => 'INV-42',
+        ])
+        ->assertHasNoActionErrors();
+
+    $transaction = $this->order->transactions()->sole();
+
+    expect($transaction->amount)->toBe(2000)
+        ->and($transaction->driver)->toBe('offline')
+        ->and($transaction->reference)->toBe('INV-42')
+        ->and($this->order->refresh()->payment_status)->toBeInstanceOf(PartiallyPaid::class);
+});
+
+it('hides record payment once the order is settled', function () {
+    $this->order->updateQuietly(['placed_at' => now(), 'total' => 5000]);
+    $this->order->transactions()->create([
+        'type' => 'capture', 'success' => true, 'amount' => 5000,
+        'driver' => 'offline', 'reference' => 'CAP-1', 'status' => 'settled',
+    ]);
+
+    Livewire::test(ManageOrder::class, ['record' => $this->order->getRouteKey()])
+        ->assertActionHidden('record_payment');
 });

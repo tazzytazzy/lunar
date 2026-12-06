@@ -191,6 +191,9 @@ return [
         'shipping_address' => [
             'label' => 'Shipping Address',
         ],
+        'pickup_location' => [
+            'label' => 'محل تحویل حضوری',
+        ],
         'billing_address' => [
             'label' => 'Billing Address',
         ],
@@ -295,7 +298,7 @@ return [
             'shipped_at' => 'زمان ارسال',
             'handed_over' => [
                 'shipping' => 'زمان ارسال',
-                'collection' => 'زمان تحویل حضوری',
+                'pickup' => 'زمان تحویل حضوری',
                 'digital' => 'زمان تأمین دیجیتال',
             ],
             'handed_over_default' => 'زمان تأمین',
@@ -339,7 +342,7 @@ return [
                 'label' => 'علامت‌گذاری به‌عنوان تأمین‌شده',
                 'modal_heading' => 'علامت‌گذاری تأمین سفارش به‌عنوان تأمین‌شده',
                 'labels' => [
-                    'collection' => 'علامت‌گذاری به‌عنوان تحویل‌گرفته‌شده',
+                    'pickup' => 'علامت‌گذاری به‌عنوان تحویل‌گرفته‌شده',
                 ],
                 'notification' => [
                     'success' => 'تأمین سفارش به‌عنوان تأمین‌شده علامت‌گذاری شد.',
@@ -362,6 +365,14 @@ return [
                 'notification' => [
                     'success' => 'موقعیت مکانی تأمین سفارش به‌روزرسانی شد.',
                     'error' => 'تغییر موقعیت مکانی تأمین سفارش ممکن نشد.',
+                ],
+            ],
+            'change_method' => [
+                'label' => 'تغییر به :method',
+                'address_hint' => 'این سفارش آدرس ارسال ندارد. آدرسی را که این اقلام باید به آن ارسال شوند وارد کنید.',
+                'notification' => [
+                    'success' => 'روش تأمین سفارش تغییر کرد.',
+                    'error' => 'تغییر روش تأمین سفارش ممکن نشد.',
                 ],
             ],
             'return' => [

@@ -191,6 +191,9 @@ return [
         'shipping_address' => [
             'label' => 'Adres dostawy',
         ],
+        'pickup_location' => [
+            'label' => 'Miejsce odbioru',
+        ],
         'billing_address' => [
             'label' => 'Adres rozliczeniowy',
         ],
@@ -295,7 +298,7 @@ return [
             'shipped_at' => 'Data wysyłki',
             'handed_over' => [
                 'shipping' => 'Data wysyłki',
-                'collection' => 'Data odbioru',
+                'pickup' => 'Data odbioru',
                 'digital' => 'Data udostępnienia',
             ],
             'handed_over_default' => 'Data realizacji',
@@ -339,7 +342,7 @@ return [
                 'label' => 'Oznacz jako zrealizowaną',
                 'modal_heading' => 'Oznacz realizację jako zrealizowaną',
                 'labels' => [
-                    'collection' => 'Oznacz jako odebraną',
+                    'pickup' => 'Oznacz jako odebraną',
                 ],
                 'notification' => [
                     'success' => 'Realizacja oznaczona jako zrealizowana.',
@@ -362,6 +365,14 @@ return [
                 'notification' => [
                     'success' => 'Lokalizacja realizacji zaktualizowana.',
                     'error' => 'Nie udało się zmienić lokalizacji realizacji.',
+                ],
+            ],
+            'change_method' => [
+                'label' => 'Zmień na :method',
+                'address_hint' => 'To zamówienie nie ma adresu dostawy. Wprowadź adres, na który mają zostać wysłane te produkty.',
+                'notification' => [
+                    'success' => 'Metoda realizacji zmieniona.',
+                    'error' => 'Nie udało się zmienić metody realizacji.',
                 ],
             ],
             'return' => [

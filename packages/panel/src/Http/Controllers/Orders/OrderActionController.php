@@ -6,6 +6,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Str;
 use Lunar\Core\Actions\Orders\CancelOrder;
 use Lunar\Core\Actions\Orders\CaptureOrder;
+use Lunar\Core\Actions\Orders\RecordPayment;
 use Lunar\Core\Actions\Orders\RefundOrder;
 use Lunar\Core\DataObjects\RefundRequest;
 use Lunar\Core\Exceptions\OrderActionException;
@@ -16,6 +17,7 @@ use Lunar\Panel\Http\Requests\Orders\CaptureOrderRequest;
 use Lunar\Panel\Http\Requests\Orders\NotifyOrderRequest;
 use Lunar\Panel\Http\Requests\Orders\OrderNoteRequest;
 use Lunar\Panel\Http\Requests\Orders\OrderTagsRequest;
+use Lunar\Panel\Http\Requests\Orders\RecordPaymentRequest;
 use Lunar\Panel\Http\Requests\Orders\RefundOrderRequest;
 
 /**
@@ -29,10 +31,17 @@ class OrderActionController
     {
         abort_unless(CaptureOrder::canRun($order), 403);
 
-        return $this->run($order, fn () => $order->capture(
-            $request->integer('transaction_id'),
-            $request->input('amount'),
-        ), 'panel::orders.flash_captured');
+        return $this->run($order, function () use ($request, $order) {
+            $capture = $order->capture(
+                $request->integer('transaction_id'),
+                $request->input('amount'),
+            );
+
+            // A driver reports a declined capture as a result, not an exception.
+            if (! $capture->success) {
+                throw new OrderActionException($capture->message ?: __('panel::orders.flash_capture_failed'));
+            }
+        }, 'panel::orders.flash_captured');
     }
 
     public function refund(RefundOrderRequest $request, Order $order): RedirectResponse
@@ -47,14 +56,32 @@ class OrderActionController
             ? $shippingLine->total / $order->currency->factor
             : 0;
 
-        return $this->run($order, fn () => $order->refund(new RefundRequest(
-            transactionId: $request->integer('transaction_id'),
-            lines: $request->lines(),
-            shipping: $shipping,
-            adjustment: $request->input('adjustment') ?: 0,
-            notes: $request->input('notes'),
-            notify: $request->boolean('notify'),
-        )), 'panel::orders.flash_refunded');
+        return $this->run($order, function () use ($request, $order, $shipping) {
+            $refund = $order->refund(new RefundRequest(
+                transactionId: $request->integer('transaction_id'),
+                lines: $request->lines(),
+                shipping: $shipping,
+                adjustment: $request->input('adjustment') ?: 0,
+                notes: $request->input('notes'),
+                notify: $request->boolean('notify'),
+            ));
+
+            // A driver reports a declined refund as a result, not an exception.
+            if (! $refund->success) {
+                throw new OrderActionException($refund->message ?: __('panel::orders.flash_refund_failed'));
+            }
+        }, 'panel::orders.flash_refunded');
+    }
+
+    public function recordPayment(RecordPaymentRequest $request, Order $order): RedirectResponse
+    {
+        abort_unless(RecordPayment::canRun($order), 403);
+
+        return $this->run($order, fn () => $order->recordPayment(
+            (int) bcmul((string) $request->input('amount'), (string) $order->currency->factor),
+            $request->input('reference'),
+            $request->input('notes'),
+        ), 'panel::orders.flash_payment_recorded');
     }
 
     public function cancel(CancelOrderRequest $request, Order $order): RedirectResponse
@@ -92,9 +119,15 @@ class OrderActionController
         ), 'panel::orders.flash_notified');
     }
 
+    /**
+     * The staff-only note lives in `orders.internal_notes`, not in `orders.notes`.
+     * That column is the customer's: checkouts (and imported legacy orders) put
+     * the buyer's own order notes there, and a staff note must never overwrite
+     * what the customer asked for.
+     */
     public function note(OrderNoteRequest $request, Order $order): RedirectResponse
     {
-        $order->forceFill(['notes' => $request->input('notes')])->save();
+        $order->forceFill(['internal_notes' => $request->filled('notes') ? $request->input('notes') : null])->save();
 
         return back()->with('success', __('panel::orders.flash_note_saved'));
     }

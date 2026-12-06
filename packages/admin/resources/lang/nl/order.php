@@ -191,6 +191,9 @@ return [
         'shipping_address' => [
             'label' => 'Verzendadres',
         ],
+        'pickup_location' => [
+            'label' => 'Afhaallocatie',
+        ],
         'billing_address' => [
             'label' => 'Factuuradres',
         ],
@@ -295,7 +298,7 @@ return [
             'shipped_at' => 'Verzonden op',
             'handed_over' => [
                 'shipping' => 'Verzonden op',
-                'collection' => 'Afgehaald op',
+                'pickup' => 'Afgehaald op',
                 'digital' => 'Beschikbaar gesteld op',
             ],
             'handed_over_default' => 'Afgehandeld op',
@@ -339,7 +342,7 @@ return [
                 'label' => 'Markeren als afgehandeld',
                 'modal_heading' => 'Fulfilment markeren als afgehandeld',
                 'labels' => [
-                    'collection' => 'Markeren als afgehaald',
+                    'pickup' => 'Markeren als afgehaald',
                 ],
                 'notification' => [
                     'success' => 'Fulfilment gemarkeerd als afgehandeld.',
@@ -362,6 +365,14 @@ return [
                 'notification' => [
                     'success' => 'Fulfilment-locatie bijgewerkt.',
                     'error' => 'De fulfilment-locatie kon niet worden gewijzigd.',
+                ],
+            ],
+            'change_method' => [
+                'label' => 'Wijzigen naar :method',
+                'address_hint' => 'Deze bestelling heeft geen verzendadres. Vul het adres in waar deze artikelen naartoe gaan.',
+                'notification' => [
+                    'success' => 'Fulfilmentmethode gewijzigd.',
+                    'error' => 'De fulfilmentmethode kon niet worden gewijzigd.',
                 ],
             ],
             'return' => [

@@ -191,6 +191,9 @@ return [
         'shipping_address' => [
             'label' => 'Adresa dostave',
         ],
+        'pickup_location' => [
+            'label' => 'Lokacija preuzimanja',
+        ],
         'billing_address' => [
             'label' => 'Adresa naplate',
         ],
@@ -295,7 +298,7 @@ return [
             'shipped_at' => 'Otpremljeno',
             'handed_over' => [
                 'shipping' => 'Otpremljeno',
-                'collection' => 'Preuzeto',
+                'pickup' => 'Preuzeto',
                 'digital' => 'Stavljeno na raspolaganje',
             ],
             'handed_over_default' => 'Ispunjeno',
@@ -339,7 +342,7 @@ return [
                 'label' => 'Označi ispunjeno',
                 'modal_heading' => 'Označi ispunjenje kao ispunjeno',
                 'labels' => [
-                    'collection' => 'Označi preuzeto',
+                    'pickup' => 'Označi preuzeto',
                 ],
                 'notification' => [
                     'success' => 'Ispunjenje označeno kao ispunjeno.',
@@ -362,6 +365,14 @@ return [
                 'notification' => [
                     'success' => 'Lokacija ispunjenja ažurirana.',
                     'error' => 'Nije moguće promijeniti lokaciju ispunjenja.',
+                ],
+            ],
+            'change_method' => [
+                'label' => 'Promijeni u :method',
+                'address_hint' => 'Ova narudžba nema adresu dostave. Unesite adresu na koju treba poslati ove artikle.',
+                'notification' => [
+                    'success' => 'Način ispunjenja promijenjen.',
+                    'error' => 'Nije moguće promijeniti način ispunjenja.',
                 ],
             ],
             'return' => [

@@ -7,18 +7,24 @@ use Illuminate\Support\Facades\Lang;
 use Inertia\Inertia;
 use Inertia\Response;
 use Lunar\Core\Actions\Fulfilment\ChangeFulfilmentLocation;
+use Lunar\Core\Actions\Fulfilment\ChangeFulfilmentMethod;
 use Lunar\Core\Actions\Fulfilment\HoldFulfilment;
 use Lunar\Core\Actions\Fulfilment\MergeFulfilments;
 use Lunar\Core\Actions\Fulfilment\ReleaseFulfilment;
 use Lunar\Core\Actions\Fulfilment\SplitFulfilment;
 use Lunar\Core\Actions\Orders\CancelOrder;
 use Lunar\Core\Actions\Orders\CaptureOrder;
+use Lunar\Core\Actions\Orders\RecordPayment;
 use Lunar\Core\Actions\Orders\RefundOrder;
+use Lunar\Core\Contracts\FulfilmentMethod;
 use Lunar\Core\Contracts\ShippingCarrier;
 use Lunar\Core\DataObjects\PriceValue;
+use Lunar\Core\Drivers\FulfilmentMethods\Pickup;
 use Lunar\Core\Enums\FulfilmentStateCategory;
+use Lunar\Core\Enums\PaymentTerms;
 use Lunar\Core\Facades\CancelReasons;
 use Lunar\Core\Facades\Carriers;
+use Lunar\Core\Facades\FulfilmentMethods;
 use Lunar\Core\Facades\HoldReasons;
 use Lunar\Core\Facades\OrderNotifications;
 use Lunar\Core\Models\Country;
@@ -43,10 +49,15 @@ class OrderShowController
     {
         $order->load([
             'lines.purchasable',
+            'lines.parent',
+            'lines.components',
             'lines.fulfilmentLines',
             'fulfilments.lines.orderLine.purchasable',
+            'fulfilments.lines.orderLine.parent',
+            'fulfilments.lines.orderLine.components',
             'fulfilments.trackings',
-            'fulfilments.location',
+            'fulfilments.location.country',
+            'pickupLocation.country',
             'transactions.refundLines.orderLine',
             'shippingAddress.country',
             'billingAddress.country',
@@ -65,6 +76,7 @@ class OrderShowController
         $refunded = (int) $order->transactions->where('type', 'refund')->where('success', true)->sum('amount');
         $availableToRefund = RefundOrder::availableToRefund($order);
         $settlement = $this->settlement($order, $captured, $refunded, $money, $toMajor);
+        $outstanding = RecordPayment::outstandingBalance($order);
 
         $billing = $order->billingAddress;
         $customerName = $billing
@@ -72,15 +84,19 @@ class OrderShowController
             : ($order->customer ? trim($order->customer->first_name.' '.$order->customer->last_name) : null);
 
         $locations = Location::query()->orderBy('name')->get();
-        $shippingOption = $this->shippingOption($order, $money);
+        $delivers = $this->delivers($order);
+        $shippingOption = $this->shippingOption($order, $delivers, $money);
 
         return Inertia::render('orders/Show', [
             'order' => [
                 'id' => $order->id,
                 'reference' => $order->reference ?: '#'.$order->id,
                 'customer_reference' => $order->customer_reference,
+                'awaiting_payment_by_terms' => $order->isAwaitingPaymentByTerms(),
+                'payment_terms' => $order->payment_terms->value,
+                'payment_terms_note' => $this->paymentTermsNote($order),
                 'payment_status' => $order->payment_status::$name,
-                'payment_status_label' => $order->payment_status->label(),
+                'payment_status_label' => $order->paymentStatusLabel(),
                 'fulfilment_status' => $order->fulfilment_status::$name,
                 'fulfilment_status_label' => $order->fulfilment_status->label(),
                 'lifecycle' => $order->lifecycleStatus(),
@@ -91,6 +107,7 @@ class OrderShowController
                 'channel' => $order->channel?->name,
                 'new_customer' => (bool) $order->new_customer,
                 'notes' => $order->notes,
+                'internal_notes' => $order->internal_notes,
                 'meta' => $order->meta,
                 'placed_at' => $order->placed_at,
                 'created_at' => $order->created_at,
@@ -102,9 +119,10 @@ class OrderShowController
             ),
             // Non-shipping lines with no fulfilment allocation — services and
             // other non-fulfillable purchasables. Fulfillable lines always live
-            // in a fulfilment (created at placement, split/merged after).
+            // in a fulfilment (created at placement, split/merged after), and a
+            // component line is shown nested under its parent, never on its own.
             'otherLines' => $order->lines
-                ->filter(fn (OrderLine $line) => $line->type !== 'shipping' && $line->fulfilmentLines->isEmpty())
+                ->filter(fn (OrderLine $line) => $line->type !== 'shipping' && ! $line->isComponent() && $line->fulfilmentLines->isEmpty())
                 ->values()
                 ->map(fn (OrderLine $line) => $this->line($line, $line->quantity, $money)),
             // Every non-shipping line with quantity still left to refund —
@@ -158,12 +176,15 @@ class OrderShowController
             'shippingAddress' => $this->address($order->shippingAddress, $order),
             'billingAddress' => $this->address($order->billingAddress, $order),
             'shippingOption' => $shippingOption,
+            'pickupLocation' => $this->pickupLocation($order),
+            'delivers' => $delivers,
             'countries' => Country::orderBy('name')->get(['id', 'name']),
             'tags' => $order->tags->pluck('value')->all(),
             'actions' => [
                 'can_capture' => CaptureOrder::canRun($order),
                 'can_refund' => RefundOrder::canRun($order),
                 'can_cancel' => CancelOrder::canRun($order),
+                'can_record_payment' => RecordPayment::canRun($order),
                 'is_open' => $order->isOpen(),
             ],
             'intents' => CaptureOrder::intents($order)->map(fn (Transaction $t) => [
@@ -178,6 +199,8 @@ class OrderShowController
                 'amount' => $toMajor($t->amount),
                 'amount_formatted' => $money($t->amount),
             ])->values(),
+            'outstanding' => $toMajor($outstanding),
+            'outstandingFormatted' => $money($outstanding),
             'availableToRefund' => $toMajor($availableToRefund),
             'availableToRefundFormatted' => $money($availableToRefund),
             'cancelReasons' => CancelReasons::all(),
@@ -191,6 +214,7 @@ class OrderShowController
             'locations' => $locations->map(fn (Location $location) => [
                 'id' => $location->id,
                 'name' => $location->name,
+                'accepts_pickup' => $location->accepts_pickup,
             ])->values(),
             'activities' => Inertia::defer(fn () => $order->activities()
                 ->with('causer')
@@ -202,6 +226,7 @@ class OrderShowController
                 'index' => route('panel.orders.index'),
                 'capture' => route('panel.orders.capture', $order),
                 'refund' => route('panel.orders.refund', $order),
+                'record_payment' => route('panel.orders.payments.store', $order),
                 'cancel' => route('panel.orders.cancel', $order),
                 'notify' => route('panel.orders.notify', $order),
                 'note' => route('panel.orders.note.update', $order),
@@ -278,6 +303,7 @@ class OrderShowController
                 'release' => ReleaseFulfilment::canRun($fulfilment),
                 'cancel' => $fulfilment->state->canTransitionTo($method->defaultState()),
             ],
+            'change_methods' => $this->changeMethodTargets($order, $fulfilment, $locations),
             'merge_targets' => $mergeTargets->map(fn (Fulfilment $target) => [
                 'id' => $target->id,
                 'reference' => $target->reference ?: '#'.$target->id,
@@ -295,6 +321,7 @@ class OrderShowController
                 'release' => route('panel.orders.fulfilments.release', [$order, $fulfilment]),
                 'cancel' => route('panel.orders.fulfilments.cancel', [$order, $fulfilment]),
                 'location' => route('panel.orders.fulfilments.location.update', [$order, $fulfilment]),
+                'method' => route('panel.orders.fulfilments.method.update', [$order, $fulfilment]),
                 'trackings' => route('panel.orders.fulfilments.trackings.store', [$order, $fulfilment]),
             ],
         ];
@@ -355,6 +382,15 @@ class OrderShowController
             ])->values()->all(),
             'total' => $money($line->total),
             'notes' => $line->notes,
+            // Component lines (a bundle's parts) carry no money; the parent holds it.
+            'part_of' => $line->parent?->description,
+            'components' => $line->components->map(fn (OrderLine $component) => [
+                'id' => $component->id,
+                'description' => $component->description,
+                'option' => $component->option,
+                'identifier' => $component->identifier,
+                'quantity' => $component->quantity,
+            ])->values()->all(),
         ];
     }
 
@@ -393,7 +429,10 @@ class OrderShowController
      * balanced — that's the ordinary pre-payment state, not a divergence to
      * flag. A cancelled order's reference is 0, not its total — nothing
      * should be kept, so any money still held is a refund due regardless of
-     * how much of the original total it represents.
+     * how much of the original total it represents. Otherwise a refund
+     * lowers what the customer owes as well as what they have paid, so the
+     * reference is the total less refunds: a full or part refund leaves the
+     * order balanced, not outstanding.
      *
      * @return array{status: string, captured: ?string, refunded: ?string, total: string, variance: ?string, varianceMajor: float}
      */
@@ -401,7 +440,7 @@ class OrderShowController
     {
         $total = (int) $order->total;
         $settled = $captured - $refunded;
-        $reference = $order->isCancelled() ? 0 : $total;
+        $reference = $order->isCancelled() ? 0 : $total - $refunded;
 
         $status = match (true) {
             $settled > $reference => 'refund_due',
@@ -422,13 +461,33 @@ class OrderShowController
     }
 
     /**
-     * The delivery method chosen at checkout — the shipping-breakdown snapshot,
-     * falling back to the shipping line for orders without a breakdown.
-     *
-     * @return array{name: string, identifier: ?string, price: ?string}|null
+     * A line under the payment status explaining why an order awaiting
+     * payment by its terms has nothing captured.
      */
-    protected function shippingOption(Order $order, callable $money): ?array
+    protected function paymentTermsNote(Order $order): ?string
     {
+        if (! $order->isAwaitingPaymentByTerms()) {
+            return null;
+        }
+
+        return match ($order->payment_terms) {
+            PaymentTerms::OnAccount => __('panel::orders.payment_on_account_note'),
+            PaymentTerms::OnPickup => __('panel::orders.payment_on_pickup_note'),
+            PaymentTerms::OnDelivery => __('panel::orders.payment_on_delivery_note'),
+            PaymentTerms::Checkout => null,
+        };
+    }
+
+    /**
+     * The delivery method chosen at checkout: the shipping-breakdown snapshot,
+     * falling back to the shipping line for orders without a breakdown. It is
+     * a pickup option when the order collects everything and delivers nothing.
+     *
+     * @return array{name: string, identifier: ?string, price: ?string, pickup: bool}|null
+     */
+    protected function shippingOption(Order $order, bool $delivers, callable $money): ?array
+    {
+        $pickup = $order->isPickup() && ! $delivers;
         $item = $order->shipping_breakdown?->items?->first();
 
         if ($item) {
@@ -436,6 +495,7 @@ class OrderShowController
                 'name' => $item->name,
                 'identifier' => $item->identifier,
                 'price' => $item->price->format(),
+                'pickup' => $pickup,
             ];
         }
 
@@ -449,7 +509,91 @@ class OrderShowController
             'name' => $line->description,
             'identifier' => $order->shippingAddress?->shipping_option,
             'price' => $money($line->total),
+            'pickup' => $pickup,
         ];
+    }
+
+    /**
+     * Whether anything on the order goes to the customer's address: a
+     * fulfilment whose method delivers, or before fulfilments exist, a line
+     * requested for delivery or an order that is not a pickup.
+     */
+    protected function delivers(Order $order): bool
+    {
+        if ($order->fulfilments->isNotEmpty()) {
+            return $order->fulfilments->contains(fn (Fulfilment $fulfilment) => $fulfilment->method()->requiresDelivery());
+        }
+
+        return ! $order->isPickup()
+            || $order->lines->contains(fn (OrderLine $line) => (bool) FulfilmentMethods::get($line->fulfilment_method)?->requiresDelivery());
+    }
+
+    /**
+     * Where the order's pickup lines are collected: the pickup fulfilment's
+     * location, falling back to the location the customer chose.
+     *
+     * @return array{id: int, name: string, lines: list<string>}|null
+     */
+    protected function pickupLocation(Order $order): ?array
+    {
+        if (! $order->isPickup()) {
+            return null;
+        }
+
+        $location = $order->fulfilments->firstWhere('method', Pickup::KEY)?->location ?? $order->pickupLocation;
+
+        if (! $location) {
+            return null;
+        }
+
+        return [
+            'id' => $location->id,
+            'name' => $location->name,
+            'lines' => collect([
+                $location->line_one,
+                $location->line_two,
+                $location->line_three,
+                $location->city,
+                $location->state,
+                $location->postcode,
+                $location->country?->name,
+                $location->contact_phone,
+            ])->filter(fn (?string $value) => filled($value))->values()->all(),
+        ];
+    }
+
+    /**
+     * The methods an outstanding fulfilment can change to: every other
+     * registered method that supports each of its lines. A change to pickup
+     * starts at the customer's pickup location while it still accepts
+     * pickup, otherwise at the store's default pickup location.
+     *
+     * @param  \Illuminate\Database\Eloquent\Collection<int, Location>  $locations
+     * @return list<array{key: string, label: string, requires_delivery: bool, location_id: ?int}>
+     */
+    protected function changeMethodTargets(Order $order, Fulfilment $fulfilment, \Illuminate\Database\Eloquent\Collection $locations): array
+    {
+        if (! ChangeFulfilmentMethod::canRun($fulfilment)) {
+            return [];
+        }
+
+        return FulfilmentMethods::all()
+            ->reject(fn (FulfilmentMethod $method) => $method->getKey() === $fulfilment->method)
+            ->filter(fn (FulfilmentMethod $method) => $fulfilment->lines->every(
+                fn (FulfilmentLine $line) => ! $line->orderLine?->purchasable
+                    || FulfilmentMethods::supporting($line->orderLine->purchasable)->has($method->getKey())
+            ))
+            ->map(fn (FulfilmentMethod $method) => [
+                'key' => $method->getKey(),
+                'label' => $method->getLabel(),
+                'requires_delivery' => $method->requiresDelivery(),
+                'location_id' => $method->requiresDelivery()
+                    ? null
+                    : ($locations->first(fn (Location $location) => $location->id === $order->pickup_location_id && $location->accepts_pickup)?->id
+                        ?? Location::defaultPickup()?->id),
+            ])
+            ->values()
+            ->all();
     }
 
     /**

@@ -191,6 +191,9 @@ return [
         'shipping_address' => [
             'label' => 'Dirección de Envío',
         ],
+        'pickup_location' => [
+            'label' => 'Punto de recogida',
+        ],
         'billing_address' => [
             'label' => 'Dirección de Facturación',
         ],
@@ -295,7 +298,7 @@ return [
             'shipped_at' => 'Enviado el',
             'handed_over' => [
                 'shipping' => 'Enviado el',
-                'collection' => 'Recogido el',
+                'pickup' => 'Recogido el',
                 'digital' => 'Aprovisionado el',
             ],
             'handed_over_default' => 'Cumplido el',
@@ -339,7 +342,7 @@ return [
                 'label' => 'Marcar como cumplido',
                 'modal_heading' => 'Marcar el cumplimiento como cumplido',
                 'labels' => [
-                    'collection' => 'Marcar como recogido',
+                    'pickup' => 'Marcar como recogido',
                 ],
                 'notification' => [
                     'success' => 'Cumplimiento marcado como cumplido.',
@@ -362,6 +365,14 @@ return [
                 'notification' => [
                     'success' => 'Ubicación del cumplimiento actualizada.',
                     'error' => 'No se pudo cambiar la ubicación del cumplimiento.',
+                ],
+            ],
+            'change_method' => [
+                'label' => 'Cambiar a :method',
+                'address_hint' => 'Este pedido no tiene dirección de envío. Introduce la dirección a la que enviar estos artículos.',
+                'notification' => [
+                    'success' => 'Método de cumplimiento cambiado.',
+                    'error' => 'No se pudo cambiar el método de cumplimiento.',
                 ],
             ],
             'return' => [

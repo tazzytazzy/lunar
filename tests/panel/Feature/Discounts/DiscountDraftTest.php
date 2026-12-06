@@ -1,6 +1,7 @@
 <?php
 
 use Lunar\Core\DiscountTypes\PercentageOff;
+use Lunar\Core\Enums\DiscountRedemptionMethod;
 use Lunar\Core\Models\Channel;
 use Lunar\Core\Models\Discount;
 use Lunar\Core\Models\Staff;
@@ -33,12 +34,32 @@ it('autosaves changed fields to a draft', function () {
         ->and($draft->base_snapshot)->toHaveKey('name', 'Winter Sale');
 });
 
-it('upper-cases a drafted coupon so it matches the stored cast', function () {
+it('drafts and commits the redemption choice', function () {
     $this->patchJson(route('panel.discounts.draft.update', $this->discount), [
-        'data' => ['coupon' => 'winter10'],
+        'data' => ['redemption' => 'coupon'],
     ])->assertOk();
 
-    expect(EditDraft::sole()->data['coupon'])->toBe('WINTER10');
+    expect(EditDraft::sole()->base_snapshot)->toHaveKey('redemption', 'automatic');
+
+    $this->postJson(route('panel.discounts.draft.commit', $this->discount), [
+        'data' => ['redemption' => 'coupon'],
+        'rebase' => [],
+    ])->assertSuccessful();
+
+    expect($this->discount->refresh()->redemption)->toBe(DiscountRedemptionMethod::Coupon);
+});
+
+it('rejects a redemption that is not a method', function () {
+    $this->patchJson(route('panel.discounts.draft.update', $this->discount), [
+        'data' => ['redemption' => 'sometimes'],
+    ])->assertOk();
+
+    $this->postJson(route('panel.discounts.draft.commit', $this->discount), [
+        'data' => ['redemption' => 'sometimes'],
+        'rebase' => [],
+    ])->assertUnprocessable();
+
+    expect($this->discount->refresh()->redemption)->toBe(DiscountRedemptionMethod::Automatic);
 });
 
 it('treats an empty numeric limit as no limit', function () {
@@ -71,7 +92,7 @@ it('commits a draft through the update action', function () {
     ]);
 
     $this->postJson(route('panel.discounts.draft.commit', $this->discount), [
-        'data' => [],
+        'data' => ['name' => 'Winter Clearance', 'priority' => 30, 'stop' => true],
         'rebase' => [],
     ])->assertOk();
 
@@ -91,13 +112,50 @@ it('commits drafted channel availability', function () {
     ])->assertOk();
 
     $this->postJson(route('panel.discounts.draft.commit', $this->discount), [
-        'data' => [],
+        'data' => ["channel:{$channel->id}" => ['enabled' => true, 'starts_at' => null, 'ends_at' => null]],
         'rebase' => [],
     ])->assertOk();
 
     $pivot = $this->discount->channels()->where('channel_id', $channel->id)->first()->pivot;
 
     expect((bool) $pivot->enabled)->toBeTrue();
+});
+
+it('stores drafted dates sent with an offset as the matching instant', function () {
+    // A staff member in London (BST, UTC+1) picks 15 Jun 09:00 to 31 Aug 23:59.
+    $dates = ['starts_at' => '2027-06-15T08:00:00.000Z', 'ends_at' => '2027-08-31T23:59:00+01:00'];
+
+    $this->patchJson(route('panel.discounts.draft.update', $this->discount), ['data' => $dates])->assertOk();
+
+    // The draft hands the browser an instant it can read back, not a zoneless string.
+    expect(EditDraft::sole()->data)->toMatchArray([
+        'starts_at' => '2027-06-15T08:00:00+00:00',
+        'ends_at' => '2027-08-31T22:59:00+00:00',
+    ]);
+
+    $this->postJson(route('panel.discounts.draft.commit', $this->discount), [
+        'data' => $dates,
+        'rebase' => [],
+    ])->assertOk();
+
+    $this->discount->refresh();
+
+    expect($this->discount->starts_at->toDateTimeString())->toBe('2027-06-15 08:00:00')
+        ->and($this->discount->ends_at->toDateTimeString())->toBe('2027-08-31 22:59:00');
+});
+
+it('stores a drafted channel schedule sent with an offset as the matching instant', function () {
+    $channel = Channel::factory()->create();
+    $row = ['enabled' => true, 'starts_at' => '2027-07-01T09:00:00+01:00', 'ends_at' => null];
+
+    $this->postJson(route('panel.discounts.draft.commit', $this->discount), [
+        'data' => ["channel:{$channel->id}" => $row],
+        'rebase' => [],
+    ])->assertOk();
+
+    $pivot = $this->discount->channels()->where('channel_id', $channel->id)->first()->pivot;
+
+    expect((string) $pivot->starts_at)->toBe('2027-07-01 08:00:00');
 });
 
 it('rejects an invalid merged payload at commit', function () {
@@ -108,7 +166,7 @@ it('rejects an invalid merged payload at commit', function () {
     ])->assertOk();
 
     $this->postJson(route('panel.discounts.draft.commit', $this->discount), [
-        'data' => [],
+        'data' => ['handle' => 'taken'],
         'rebase' => [],
     ])->assertUnprocessable();
 

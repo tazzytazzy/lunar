@@ -29,7 +29,7 @@ return [
             'title' => 'Készlet',
         ],
         'shipping' => [
-            'title' => 'Szállítás',
+            'title' => 'Teljesítés',
         ],
     ],
     'form' => [
@@ -47,17 +47,6 @@ return [
         ],
         'stock' => [
             'label' => 'Raktáron',
-        ],
-        'backorder' => [
-            'label' => 'Utánrendelhető',
-        ],
-        'selling_policy' => [
-            'label' => 'Értékesítési szabály',
-            'options' => [
-                'always' => 'Mindig',
-                'in_stock' => 'Raktáron',
-                'in_stock_or_on_backorder' => 'Raktáron vagy utánrendelhető',
-            ],
         ],
         'unit_quantity' => [
             'label' => 'Egység mennyiség',

@@ -4,7 +4,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Lunar\Core\DiscountTypes\BuyXGetY;
 use Lunar\Core\DiscountTypes\FixedAmountOff;
 use Lunar\Core\DiscountTypes\PercentageOff;
-use Lunar\Core\Enums\SellingPolicy;
 use Lunar\Core\Models\Cart;
 use Lunar\Core\Models\CartLine;
 use Lunar\Core\Models\Channel;
@@ -804,13 +803,12 @@ test('can apply multiple different discounts', function () {
         ],
     ]);
 
-    $discountB = Discount::factory()->create([
+    $discountB = Discount::factory()->coupon('AMOUNTOFFTEST')->create([
         'type' => PercentageOff::class,
         'name' => 'Test amount off',
         'uses' => 0,
         'priority' => 2,
         'max_uses' => 1,
-        'coupon' => 'AMOUNTOFFTEST',
         'data' => [
             'percentage' => 10,
         ],
@@ -1732,6 +1730,11 @@ test('can add a multi quantity reward as a single line', function () {
     // Three of one thing is one line of three, not three lines of one.
     expect($rewardLines)->toHaveCount(1);
     expect($rewardLines->first()->quantity)->toEqual(3);
+
+    // The line records the discount in its own column, not in the store's meta.
+    expect($rewardLines->first()->added_by_discount_id)->toBe($discount->id)
+        ->and($rewardLines->first()->isAddedByDiscount())->toBeTrue()
+        ->and($rewardLines->first()->meta)->toBeNull();
 });
 
 test('can leave a reward line the shopper added at their own quantity', function () {
@@ -1824,10 +1827,19 @@ test('can leave a reward line the shopper added at their own quantity', function
 
     $rewardLines = CartLine::where('cart_id', $cart->id)
         ->where('purchasable_id', $purchasableB->id)
+        ->orderBy('id')
         ->get();
 
-    expect($rewardLines)->toHaveCount(1);
+    // The shopper's line takes one reward and keeps their quantity; the two
+    // units it can't take go on a line the discount adds.
+    expect($rewardLines)->toHaveCount(2);
     expect($rewardLines->first()->quantity)->toEqual(1);
+    expect($rewardLines->last()->quantity)->toEqual(2)
+        ->and($rewardLines->last()->added_by_discount_id)->toBe($discount->id);
+
+    // Pricing the shopper's line as the reward doesn't make it core's.
+    expect($rewardLines->first()->added_by_discount_id)->toBeNull()
+        ->and($rewardLines->first()->meta)->toBeNull();
 });
 test('does not automatically add reward when product variant has no stock', function () {
     $customerGroup = CustomerGroup::factory()->create(['default' => true]);
@@ -1840,7 +1852,7 @@ test('does not automatically add reward when product variant has no stock', func
     $purchasableA = ProductVariant::factory()->create(['product_id' => $productA->id]);
     $purchasableB = ProductVariant::factory()->create([
         'product_id' => $productB->id,
-        'selling_policy' => SellingPolicy::InStock,
+        'continue_selling' => false,
     ]);
 
     $cart = Cart::factory()->create([
@@ -1913,7 +1925,7 @@ test('does not automatically add collection reward when all products are out of 
     $purchasableA = ProductVariant::factory()->create(['product_id' => $productA->id]);
     $purchasableB = ProductVariant::factory()->create([
         'product_id' => $productB->id,
-        'selling_policy' => SellingPolicy::InStock,
+        'continue_selling' => false,
     ]);
 
     $cart = Cart::factory()->create([
@@ -1988,11 +2000,11 @@ test('automatically adds collection reward selecting in-stock product when other
     $purchasableA = ProductVariant::factory()->create(['product_id' => $productA->id]);
     $purchasableB = ProductVariant::factory()->create([
         'product_id' => $productB->id,
-        'selling_policy' => SellingPolicy::InStock,
+        'continue_selling' => false,
     ]);
     $purchasableC = ProductVariant::factory()->inStock(5)->create([
         'product_id' => $productC->id,
-        'selling_policy' => SellingPolicy::InStock,
+        'continue_selling' => false,
     ]);
 
     $cart = Cart::factory()->create([
@@ -2064,11 +2076,11 @@ test('automatically adds in-stock product reward when another reward product is 
     $purchasableA = ProductVariant::factory()->create(['product_id' => $productA->id]);
     $purchasableB = ProductVariant::factory()->create([
         'product_id' => $productB->id,
-        'selling_policy' => SellingPolicy::InStock,
+        'continue_selling' => false,
     ]);
     $purchasableC = ProductVariant::factory()->inStock(5)->create([
         'product_id' => $productC->id,
-        'selling_policy' => SellingPolicy::InStock,
+        'continue_selling' => false,
     ]);
 
     $cart = Cart::factory()->create([
@@ -2139,7 +2151,7 @@ test('does not allocate a multi quantity reward beyond stock', function () {
     $purchasableA = ProductVariant::factory()->create(['product_id' => $productA->id]);
     $purchasableB = ProductVariant::factory()->inStock(1)->create([
         'product_id' => $productB->id,
-        'selling_policy' => SellingPolicy::InStock,
+        'continue_selling' => false,
     ]);
 
     $cart = Cart::factory()->create([

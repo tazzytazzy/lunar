@@ -71,6 +71,7 @@ return [
         'refund' => [
             'label' => 'Refund',
             'modal_heading' => 'Refund payment',
+            'notify' => 'Wyślij powiadomienie do klienta',
             'confirm' => [
                 'helper_text' => 'I confirm I want to refund this amount.',
             ],
@@ -88,6 +89,16 @@ return [
             'notification' => [
                 'success' => 'Capture successful.',
                 'error' => 'Capture failed.',
+            ],
+        ],
+        'record_payment' => [
+            'label' => 'Zarejestruj płatność',
+            'modal_heading' => 'Zarejestruj płatność otrzymaną po złożeniu zamówienia',
+            'reference' => [
+                'label' => 'Numer referencyjny',
+            ],
+            'notification' => [
+                'success' => 'Płatność zarejestrowana.',
             ],
         ],
         'place_on_hold' => [
@@ -205,6 +216,19 @@ return [
             ],
             'notification' => [
                 'success' => 'Stock adjusted.',
+            ],
+        ],
+        'set_incoming_stock' => [
+            'label' => 'Ustaw przychodzący stan',
+            'modal_heading' => 'Ustaw przychodzący stan',
+            'fields' => [
+                'incoming' => [
+                    'label' => 'Przychodzące',
+                    'helper_text' => 'Sztuki, których oczekuje domyślna lokalizacja. Zastępuje bieżącą wartość.',
+                ],
+            ],
+            'notification' => [
+                'success' => 'Zaktualizowano przychodzący stan.',
             ],
         ],
         'map_variants_to_options' => [

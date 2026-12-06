@@ -13,10 +13,12 @@ use Lunar\Core\Models\Currency;
 use Lunar\Core\Models\Order;
 use Lunar\Core\Models\Tag;
 use Lunar\Panel\Http\Controllers\Concerns\ResolvesTableExtensions;
+use Lunar\Panel\Http\Controllers\Concerns\SearchesByWords;
 
 class OrderIndexController
 {
     use ResolvesTableExtensions;
+    use SearchesByWords;
 
     /** Column keys the list may sort on; anything else falls back to the default. */
     protected array $sortable = ['created_at', 'placed_at', 'total'];
@@ -58,10 +60,10 @@ class OrderIndexController
             ->withSum('productLines as items_count', 'quantity')
             ->when($request->filled('q'), function ($query) use ($request, $resolver) {
                 $term = $request->string('q')->value();
-                $like = "%{$term}%";
 
-                $query->where(function ($query) use ($like, $term, $resolver) {
-                    $query->where('reference', 'like', $like)
+                $query->where(function ($query) use ($term, $resolver) {
+                    $query->where(fn ($query) => $this->whereEveryWord($query, $term, fn ($query, $like) => $query
+                        ->where('reference', 'like', $like)
                         ->orWhere('customer_reference', 'like', $like)
                         ->orWhereHas('billingAddress', fn ($query) => $query
                             ->where('first_name', 'like', $like)
@@ -71,7 +73,7 @@ class OrderIndexController
                             ->orWhere('postcode', 'like', $like))
                         ->orWhereHas('customer', fn ($query) => $query
                             ->where('first_name', 'like', $like)
-                            ->orWhere('last_name', 'like', $like));
+                            ->orWhere('last_name', 'like', $like))));
 
                     $resolver->applySearchQueries($query, $term);
                 });
@@ -108,7 +110,8 @@ class OrderIndexController
                     'customer_email' => $billing?->contact_email,
                     'items' => (int) $order->getAttribute('items_count'),
                     'payment_status' => $order->payment_status::$name,
-                    'payment_status_label' => $order->payment_status->label(),
+                    'payment_status_label' => $order->paymentStatusLabel(),
+                    'awaiting_payment_by_terms' => $order->isAwaitingPaymentByTerms(),
                     'fulfilment_status' => $order->fulfilment_status::$name,
                     'fulfilment_status_label' => $order->fulfilment_status->label(),
                     'cancelled' => $order->isCancelled(),
@@ -180,8 +183,9 @@ class OrderIndexController
 
     /**
      * KPI strip values, cached briefly since each is a whole-table aggregate.
-     * Revenue and awaiting-fulfilment use the placed, default-currency basis
-     * every order figure in the panel shares.
+     * Every figure counts placed orders that were not cancelled, and revenue
+     * uses the default-currency basis — the same basis as the dashboard's
+     * OrderMetrics, so the two agree.
      *
      * @return array{orders30d: int, revenue30d: ?string, awaitingPayment: int, awaitingFulfilment: int}
      */
@@ -190,21 +194,24 @@ class OrderIndexController
         return Cache::remember('lunar.panel.orders.kpis', now()->addMinutes(5), function (): array {
             $defaultCurrency = Currency::getDefault();
 
-            $revenueMinor = (int) round((float) Order::query()
+            $placedOrders = fn (): Builder => Order::query()
                 ->whereNotNull('placed_at')
+                ->whereNull('cancelled_at');
+
+            $revenueMinor = (int) round((float) $placedOrders()
                 ->where('placed_at', '>=', now()->subDays(30))
                 ->selectRaw('COALESCE(SUM(total / NULLIF(exchange_rate, 0)), 0) AS revenue')
                 ->value('revenue'));
 
             return [
-                'orders30d' => Order::whereNotNull('placed_at')->where('placed_at', '>=', now()->subDays(30))->count(),
+                'orders30d' => $placedOrders()->where('placed_at', '>=', now()->subDays(30))->count(),
                 'revenue30d' => $revenueMinor && $defaultCurrency
                     ? (new PriceValue($revenueMinor, $defaultCurrency))->format()
                     : null,
-                'awaitingPayment' => Order::whereNotNull('placed_at')
+                'awaitingPayment' => $placedOrders()
                     ->whereIn('payment_status', ['pending', 'authorized'])
                     ->count(),
-                'awaitingFulfilment' => Order::whereNotNull('placed_at')
+                'awaitingFulfilment' => $placedOrders()
                     ->where('payment_status', 'paid')
                     ->whereIn('fulfilment_status', ['unfulfilled', 'partially-fulfilled'])
                     ->count(),

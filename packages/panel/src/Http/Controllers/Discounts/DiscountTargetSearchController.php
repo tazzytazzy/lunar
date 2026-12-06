@@ -7,11 +7,14 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Lunar\Core\Models\Discount;
+use Lunar\Panel\Http\Controllers\Concerns\SearchesByWords;
 use Lunar\Panel\Support\DiscountTargetSchema;
+use Lunar\Panel\Support\TranslatedColumn;
 
 /**
- * One typeahead behind the target picker, returning every kind a bucket can
- * target as `{kind, id, label, hint}` rows.
+ * One typeahead behind the target picker, returning the kinds a bucket can
+ * target as `{kind, id, label, hint}` rows — the requested ones, or every
+ * kind but customers when none are named.
  *
  * A single search across the allowed kinds rather than a tab per kind: staff
  * usually know the name of the thing they want, not which of five tables it
@@ -19,8 +22,17 @@ use Lunar\Panel\Support\DiscountTargetSchema;
  */
 class DiscountTargetSearchController
 {
+    use SearchesByWords;
+
     /** How many rows each kind contributes, so no one kind crowds out the rest. */
     private const PER_KIND = 10;
+
+    /**
+     * Kinds that restrict who gets the discount rather than what it applies
+     * to. They share the limitation bucket with the product kinds but have
+     * their own picker, so a search returns them only when it asks for them.
+     */
+    private const AUDIENCE_KINDS = ['customers'];
 
     public function search(Request $request, Discount $discount, DiscountTargetSchema $targets): JsonResponse
     {
@@ -30,7 +42,7 @@ class DiscountTargetSearchController
 
         $kinds = $request->has('kinds')
             ? array_intersect($allowed, (array) $request->input('kinds'))
-            : $allowed;
+            : array_diff($allowed, self::AUDIENCE_KINDS);
 
         $term = $request->string('q')->value();
 
@@ -71,17 +83,15 @@ class DiscountTargetSearchController
         $like = "%{$term}%";
 
         return match ($kind) {
-            // The dedicated name column holds a {locale: text} map.
-            'products' => $query->where(fn ($query) => $query
-                ->where('name', 'like', $like)
+            'products' => $query->where(fn ($query) => TranslatedColumn::whereLike($query, 'name', $term)
                 ->orWhereHas('variants', fn ($query) => $query->where('sku', 'like', $like))),
             'variants' => $query->where('sku', 'like', $like),
-            'collections' => $query->where('name', 'like', $like),
+            'collections' => TranslatedColumn::whereLike($query, 'name', $term),
             'brands' => $query->where('name', 'like', $like),
-            'customers' => $query->where(fn ($query) => $query
+            'customers' => $query->where(fn ($query) => $this->whereEveryWord($query, $term, fn ($query, $like) => $query
                 ->where('first_name', 'like', $like)
                 ->orWhere('last_name', 'like', $like)
-                ->orWhere('company_name', 'like', $like)),
+                ->orWhere('company_name', 'like', $like))),
             default => $query,
         };
     }

@@ -10,6 +10,7 @@ use Lunar\Core\Models\Currency;
 use Lunar\Core\Models\Customer;
 use Lunar\Core\Models\CustomerGroup;
 use Lunar\Core\Models\Discount;
+use Lunar\Core\Models\DiscountRedemption;
 use Lunar\Core\Models\Price;
 use Lunar\Core\Models\Product;
 use Lunar\Core\Models\ProductVariant;
@@ -64,10 +65,9 @@ test('can apply fixed amount discount', function () {
         'quantity' => 2,
     ]);
 
-    $discount = Discount::factory()->create([
+    $discount = Discount::factory()->coupon('10OFF')->create([
         'type' => FixedAmountOff::class,
         'name' => 'Test Coupon',
-        'coupon' => '10OFF',
         'data' => [
             'amounts' => [
                 'GBP' => 1050,
@@ -156,10 +156,9 @@ test('fixed amount discount distributes across cart lines', function () {
         'quantity' => 1,
     ]);
 
-    $discount = Discount::factory()->create([
+    $discount = Discount::factory()->coupon('10OFF')->create([
         'type' => FixedAmountOff::class,
         'name' => 'Test Coupon',
-        'coupon' => '10OFF',
         'data' => [
             'amounts' => [
                 'GBP' => 1000,
@@ -224,7 +223,6 @@ test('can apply discount without coupon code', function () {
     $discount = Discount::factory()->create([
         'type' => FixedAmountOff::class,
         'name' => 'Test Coupon',
-        'coupon' => null,
         'data' => [
             'amounts' => [
                 'GBP' => 1000,
@@ -282,10 +280,9 @@ test('cannot apply discount coupon without coupon code', function () {
         'quantity' => 2,
     ]);
 
-    $discount = Discount::factory()->create([
+    $discount = Discount::factory()->coupon('OFF10')->create([
         'type' => FixedAmountOff::class,
         'name' => 'Test Coupon',
-        'coupon' => 'OFF10',
         'data' => [
             'amounts' => [
                 'GBP' => 1000,
@@ -600,10 +597,9 @@ test('can apply discount with conditions', function () {
         'quantity' => 10,
     ]);
 
-    $discount = Discount::factory()->create([
+    $discount = Discount::factory()->coupon('OFF10')->create([
         'type' => FixedAmountOff::class,
         'name' => 'Test Coupon',
-        'coupon' => 'OFF10',
         'uses' => 2,
         'max_uses' => 10,
         'data' => [
@@ -691,9 +687,7 @@ test('can apply discount with max user uses', function () {
         ],
     ]);
 
-    $discount->users()->sync([
-        $user->id,
-    ]);
+    DiscountRedemption::factory()->for($discount)->create(['user_id' => $user->id]);
 
     $discount->customerGroups()->sync([
         $customerGroup->id => [
@@ -768,9 +762,7 @@ test('cannot apply discount with max user uses', function () {
         ],
     ]);
 
-    $discount->users()->sync([
-        $user->id,
-    ]);
+    DiscountRedemption::factory()->for($discount)->create(['user_id' => $user->id]);
 
     $discount->customerGroups()->sync([
         $customerGroup->id => [
@@ -882,10 +874,9 @@ test('fixed amount discount distributes across cart lines with different values'
         'quantity' => 9,
     ]);
 
-    $discount = Discount::factory()->create([
+    $discount = Discount::factory()->coupon('DISCOUNTOFF')->create([
         'type' => FixedAmountOff::class,
         'name' => 'Test Coupon',
-        'coupon' => 'DISCOUNTOFF',
         'data' => [
             'amounts' => [
                 'GBP' => 1500,
@@ -960,10 +951,9 @@ test('can apply discount dynamically', function () {
         'quantity' => 2,
     ]);
 
-    $discount = Discount::factory()->create([
+    $discount = Discount::factory()->coupon('10OFF')->create([
         'type' => FixedAmountOff::class,
         'name' => 'Test Coupon',
-        'coupon' => '10OFF',
         'data' => [
             'amounts' => [
                 'GBP' => 1050,
@@ -1057,10 +1047,9 @@ test('will only apply to lines with correct brand', function () {
         ]);
     }
 
-    $discount = Discount::factory()->create([
+    $discount = Discount::factory()->coupon('10OFF')->create([
         'type' => FixedAmountOff::class,
         'name' => 'Test Coupon',
-        'coupon' => '10OFF',
         'data' => [
             'amounts' => [
                 'GBP' => 100,

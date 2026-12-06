@@ -71,6 +71,7 @@ return [
         'refund' => [
             'label' => 'Refund',
             'modal_heading' => 'Refund payment',
+            'notify' => 'Een melding naar de klant sturen',
             'confirm' => [
                 'helper_text' => 'I confirm I want to refund this amount.',
             ],
@@ -88,6 +89,16 @@ return [
             'notification' => [
                 'success' => 'Capture successful.',
                 'error' => 'Capture failed.',
+            ],
+        ],
+        'record_payment' => [
+            'label' => 'Betaling registreren',
+            'modal_heading' => 'Een na het afrekenen ontvangen betaling registreren',
+            'reference' => [
+                'label' => 'Referentie',
+            ],
+            'notification' => [
+                'success' => 'Betaling geregistreerd.',
             ],
         ],
         'place_on_hold' => [
@@ -205,6 +216,19 @@ return [
             ],
             'notification' => [
                 'success' => 'Stock adjusted.',
+            ],
+        ],
+        'set_incoming_stock' => [
+            'label' => 'Inkomende voorraad instellen',
+            'modal_heading' => 'Inkomende voorraad instellen',
+            'fields' => [
+                'incoming' => [
+                    'label' => 'Inkomend',
+                    'helper_text' => 'Eenheden die de standaardlocatie verwacht te ontvangen. Vervangt het huidige aantal.',
+                ],
+            ],
+            'notification' => [
+                'success' => 'Inkomende voorraad bijgewerkt.',
             ],
         ],
         'map_variants_to_options' => [

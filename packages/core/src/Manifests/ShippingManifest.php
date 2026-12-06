@@ -25,6 +25,16 @@ class ShippingManifest implements ShippingManifestContract
     protected bool $resolving = false;
 
     /**
+     * Identifiers of the options the modifiers published during the latest
+     * run. The next run drops them before the modifiers publish again, so an
+     * option only stays while a modifier still offers it for the cart being
+     * resolved.
+     *
+     * @var array<int, string>
+     */
+    protected array $resolvedIdentifiers = [];
+
+    /**
      * Initiate the class.
      */
     public function __construct()
@@ -34,16 +44,27 @@ class ShippingManifest implements ShippingManifestContract
 
     /**
      * {@inheritDoc}
+     *
+     * Adding an identifier that is already present REPLACES the stored option
+     * in place. Options are re-resolved against the live cart on every
+     * getOptions() pipeline run, and the manifest is scoped, so it outlives a
+     * single run; keeping the first instance would pin prices from an earlier
+     * cart state (a previous shipping address) over the freshly resolved ones.
      */
     public function addOption(ShippingOption $option)
     {
-        $exists = $this->options->first(function ($opt) use ($option) {
+        $index = $this->options->search(function ($opt) use ($option) {
             return $opt->getIdentifier() == $option->getIdentifier();
         });
 
-        // Does this option already exist?
-        if (! $exists) {
+        if ($index === false) {
             $this->options->push($option);
+        } else {
+            $this->options->put($index, $option);
+        }
+
+        if ($this->resolving) {
+            $this->resolvedIdentifiers[] = $option->getIdentifier();
         }
 
         return $this;
@@ -56,6 +77,10 @@ class ShippingManifest implements ShippingManifestContract
     {
         $this->options = $this->options->merge($options);
 
+        if ($this->resolving) {
+            array_push($this->resolvedIdentifiers, ...$options->map(fn (ShippingOption $option) => $option->getIdentifier())->all());
+        }
+
         return $this;
     }
 
@@ -65,6 +90,7 @@ class ShippingManifest implements ShippingManifestContract
     public function clearOptions()
     {
         $this->options = collect();
+        $this->resolvedIdentifiers = [];
 
         return $this;
     }
@@ -93,6 +119,14 @@ class ShippingManifest implements ShippingManifestContract
         }
 
         $this->resolving = true;
+
+        // Drop what the modifiers published last time, which may have been for
+        // another cart or for this cart in a state that no longer qualifies.
+        // Options added outside a run are left in place.
+        $this->options = $this->options
+            ->reject(fn (ShippingOption $option) => in_array($option->getIdentifier(), $this->resolvedIdentifiers, true))
+            ->values();
+        $this->resolvedIdentifiers = [];
 
         try {
             app(Pipeline::class)

@@ -7,6 +7,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Lunar\Core\Models\Staff;
 use Lunar\Core\Support\Facades\LunarAccessControl;
+use Lunar\Panel\Http\Requests\Concerns\ValidatesFormSlices;
 
 /**
  * Shared by the staff store and update endpoints. The password is required
@@ -14,6 +15,11 @@ use Lunar\Core\Support\Facades\LunarAccessControl;
  */
 class StaffRequest extends FormRequest
 {
+    use ValidatesFormSlices;
+
+    /** @var class-string<Staff> */
+    protected string $sliceModel = Staff::class;
+
     /**
      * @return array<string, array<int, mixed>>
      */
@@ -28,6 +34,13 @@ class StaffRequest extends FormRequest
             'email' => [
                 'required', 'email', 'max:255',
                 Rule::unique(Staff::class, 'email')->ignore($staff?->id)->withoutTrashed(),
+                // The unique index on staff.email covers soft-deleted rows too,
+                // so a deleted staff member's email is still taken.
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    if (Staff::onlyTrashed()->where('email', $value)->exists()) {
+                        $fail(__('panel::staff.email_belongs_to_deleted'));
+                    }
+                },
             ],
             'password' => [$staff ? 'nullable' : 'required', Password::defaults()],
             'admin' => ['sometimes', 'boolean'],

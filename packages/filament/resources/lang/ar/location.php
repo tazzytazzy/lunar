@@ -11,6 +11,13 @@ return [
         'default' => [
             'label' => 'افتراضي',
         ],
+        'accepts_pickup' => [
+            'label' => 'يمكن للعملاء الاستلام من هنا',
+            'helper_text' => 'اعرض هذا الموقع كنقطة استلام عند الدفع.',
+        ],
+        'address' => [
+            'label' => 'العنوان',
+        ],
     ],
 
     'table' => [
@@ -22,6 +29,9 @@ return [
         ],
         'default' => [
             'label' => 'افتراضي',
+        ],
+        'accepts_pickup' => [
+            'label' => 'استلام',
         ],
         'fulfilments' => [
             'label' => 'عمليات التنفيذ',

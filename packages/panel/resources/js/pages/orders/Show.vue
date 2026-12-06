@@ -26,12 +26,14 @@ import MergeFulfilmentDialog from '../../components/orders/MergeFulfilmentDialog
 import HoldFulfilmentDialog from '../../components/orders/HoldFulfilmentDialog.vue';
 import AddTrackingDialog from '../../components/orders/AddTrackingDialog.vue';
 import ChangeLocationDialog from '../../components/orders/ChangeLocationDialog.vue';
+import ChangeMethodDialog from '../../components/orders/ChangeMethodDialog.vue';
 import FulfilmentConfirmDialog, { type PendingFulfilmentAction } from '../../components/orders/FulfilmentConfirmDialog.vue';
 import OrderAddressDialog from '../../components/orders/OrderAddressDialog.vue';
+import OrderAddressDetails from '../../components/orders/OrderAddressDetails.vue';
 import RefundComposerDialog from '../../components/orders/RefundComposerDialog.vue';
 import SettlementBanner from '../../components/orders/SettlementBanner.vue';
 import type { BreadcrumbItem } from '../../components/Breadcrumbs.vue';
-import type { CarrierData, FulfilmentData, FulfilmentLineData, LocationData, RefundableLineData, SettlementData, ShippingLineData } from '../../components/orders/types';
+import type { CarrierData, FulfilmentData, FulfilmentLineData, FulfilmentMethodTarget, LocationData, PickupLocationData, RefundableLineData, SettlementData, ShippingLineData } from '../../components/orders/types';
 
 interface Charge { id: number; reference: string | null; amount: number; amount_formatted: string | null }
 
@@ -65,6 +67,9 @@ const props = defineProps<{
         id: number;
         reference: string;
         customer_reference: string | null;
+        awaiting_payment_by_terms: boolean;
+        payment_terms: string;
+        payment_terms_note: string | null;
         payment_status: string;
         payment_status_label: string;
         fulfilment_status: string;
@@ -77,6 +82,7 @@ const props = defineProps<{
         channel: string | null;
         new_customer: boolean;
         notes: string | null;
+        internal_notes: string | null;
         meta: Record<string, unknown> | null;
         placed_at: string | null;
         created_at: string;
@@ -94,9 +100,11 @@ const props = defineProps<{
     shippingAddress: Address | null;
     billingAddress: Address | null;
     tags: string[];
-    actions: { can_capture: boolean; can_refund: boolean; can_cancel: boolean; is_open: boolean };
+    actions: { can_capture: boolean; can_refund: boolean; can_cancel: boolean; can_record_payment: boolean; is_open: boolean };
     intents: Charge[];
     charges: Charge[];
+    outstanding: number;
+    outstandingFormatted: string | null;
     availableToRefund: number;
     availableToRefundFormatted: string | null;
     cancelReasons: Record<string, string>;
@@ -104,9 +112,16 @@ const props = defineProps<{
     carriers: CarrierData[];
     holdReasons: Record<string, string>;
     locations: LocationData[];
-    shippingOption: { name: string; identifier: string | null; price: string | null } | null;
+    shippingOption: {
+        name: string;
+        identifier: string | null;
+        price: string | null;
+        pickup: boolean;
+    } | null;
+    pickupLocation: PickupLocationData | null;
+    delivers: boolean;
     countries: { id: number; name: string }[];
-    urls: { index: string; capture: string; refund: string; cancel: string; notify: string; note: string; tags: string };
+    urls: { index: string; capture: string; refund: string; record_payment: string; cancel: string; notify: string; note: string; tags: string };
 }>();
 
 const { t } = useI18n();
@@ -133,7 +148,7 @@ const FULFILMENT_TONES: Record<string, Tone> = {
     'partially-returned': 'warn',
     returned: 'danger',
 };
-const paymentTone = (key: string): Tone => PAYMENT_TONES[key] ?? 'neutral';
+const paymentTone = (key: string): Tone => (props.order.awaiting_payment_by_terms ? 'neutral' : (PAYMENT_TONES[key] ?? 'neutral'));
 const fulfilmentTone = (key: string): Tone => FULFILMENT_TONES[key] ?? 'neutral';
 
 const TXN_TYPE_LABELS: Record<string, string> = {
@@ -143,13 +158,21 @@ const TXN_TYPE_LABELS: Record<string, string> = {
 };
 const txnTypeLabel = (type: string): string => TXN_TYPE_LABELS[type] ?? type;
 
+// A transaction the gateway refused (a declined card, a failed refund) is
+// named by its outcome, not the step it was attempting: an unsuccessful
+// intent row is "Failed", never an "Authorization" that looks live.
+const txnLabel = (txn: { type: string; success: boolean }): string =>
+    txn.success ? txnTypeLabel(txn.type) : t('orders.txn_type_failed');
+const txnTone = (txn: { type: string; success: boolean }): Tone =>
+    !txn.success || txn.type === 'refund' ? 'danger' : 'sage';
+
 const page = usePage();
 const activities = computed(() => (page.props.activities as any[] | undefined) ?? []);
 
 const metaEntries = computed(() => Object.entries(props.order.meta ?? {}));
 
 // Which action dialog is open (null = none).
-const dialog = ref<null | 'capture' | 'refund' | 'cancel' | 'notify'>(null);
+const dialog = ref<null | 'capture' | 'refund' | 'record_payment' | 'cancel' | 'notify'>(null);
 const closeDialog = (): void => {
     dialog.value = null;
 };
@@ -158,6 +181,13 @@ const captureForm = useForm({ transaction_id: props.intents[0]?.id ?? null, amou
 const cancelForm = useForm({ reason: '' as string, note: '', notify: true });
 const notifyForm = useForm({ notification: Object.keys(props.notifications)[0] ?? '', message: '' });
 
+const recordPaymentForm = useForm({ amount: props.outstanding, reference: '', notes: '' });
+const openRecordPayment = (): void => {
+    recordPaymentForm.reset();
+    recordPaymentForm.amount = props.outstanding;
+    dialog.value = 'record_payment';
+};
+const submitRecordPayment = (): void => recordPaymentForm.post(props.urls.record_payment, { preserveScroll: true, onSuccess: closeDialog });
 const submitCapture = (): void => captureForm.post(props.urls.capture, { preserveScroll: true, onSuccess: closeDialog });
 const submitCancel = (): void => cancelForm.post(props.urls.cancel, { preserveScroll: true, onSuccess: closeDialog });
 
@@ -178,15 +208,17 @@ const submitNotify = (): void => notifyForm.post(props.urls.notify, { preserveSc
 // Fulfilments — the card emits an action, this routes it to the right dialog
 // or confirm step. Form-bearing actions (ship, split, merge, hold, tracking,
 // location) get a dialog; the rest confirm and post.
-type FulfilmentDialog = 'ship' | 'split' | 'merge' | 'hold' | 'tracking' | 'location';
+type FulfilmentDialog = 'ship' | 'split' | 'merge' | 'hold' | 'tracking' | 'location' | 'method';
 
 const activeFulfilment = ref<FulfilmentData | null>(null);
 const fulfilmentDialog = ref<FulfilmentDialog | null>(null);
 const pendingAction = ref<PendingFulfilmentAction | null>(null);
+const changingMethod = ref<FulfilmentMethodTarget | null>(null);
 
 const closeFulfilmentDialog = (): void => {
     fulfilmentDialog.value = null;
     activeFulfilment.value = null;
+    changingMethod.value = null;
 };
 
 const shipNotify = computed(
@@ -212,6 +244,9 @@ const onFulfilmentAction = (fulfilment: FulfilmentData, action: FulfilmentCardAc
             return openFulfilmentDialog(fulfilment, 'tracking');
         case 'change-location':
             return openFulfilmentDialog(fulfilment, 'location');
+        case 'change-method':
+            changingMethod.value = action.method;
+            return openFulfilmentDialog(fulfilment, 'method');
         case 'fulfil':
             pendingAction.value = {
                 title: fulfilment.fulfil_label,
@@ -278,7 +313,7 @@ const addressDialogTitle = computed(() =>
 
 // Inline note editing.
 const editingNote = ref(false);
-const noteForm = useForm({ notes: props.order.notes ?? '' });
+const noteForm = useForm({ notes: props.order.internal_notes ?? '' });
 const saveNote = (): void => noteForm.put(props.urls.note, { preserveScroll: true, onSuccess: () => (editingNote.value = false) });
 
 // Inline tag editing.
@@ -302,17 +337,6 @@ const formatDate = (value: string): string =>
 const formatDateTime = (value: string): string =>
     new Date(value).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-const addressLines = (address: Address): string[] =>
-    [
-        [address.first_name, address.last_name].filter(Boolean).join(' '),
-        address.company_name,
-        address.line_one,
-        address.line_two,
-        address.line_three,
-        [address.city, address.postcode].filter(Boolean).join(' '),
-        address.state,
-        address.country,
-    ].filter((line): line is string => !!line && line.trim().length > 0);
 </script>
 
 <template>
@@ -342,6 +366,7 @@ const addressLines = (address: Address): string[] =>
                 </template>
                 <template #actions>
                     <Button v-if="actions.can_capture" variant="primary" icon="check" @click="dialog = 'capture'">{{ t('orders.action_capture') }}</Button>
+                    <Button v-if="actions.can_record_payment && !actions.can_capture" variant="primary" icon="check" @click="openRecordPayment">{{ t('orders.action_record_payment') }}</Button>
                     <Button v-if="actions.can_refund" icon="undo" @click="dialog = 'refund'">{{ t('orders.action_refund') }}</Button>
                     <Button icon="mail" @click="dialog = 'notify'">{{ t('orders.action_notify') }}</Button>
                     <Button v-if="actions.can_cancel" icon="x" class="!text-danger" @click="dialog = 'cancel'">{{ t('orders.action_cancel') }}</Button>
@@ -421,7 +446,7 @@ const addressLines = (address: Address): string[] =>
                         </Section>
 
                         <!-- Transactions -->
-                        <Section :title="t('orders.section_transactions')">
+                        <Section v-if="transactions.length || !order.awaiting_payment_by_terms" :title="t('orders.section_transactions')">
                             <div v-if="transactions.length" class="overflow-x-auto">
                                 <table class="w-full text-[12.5px] border-collapse">
                                     <thead>
@@ -436,7 +461,7 @@ const addressLines = (address: Address): string[] =>
                                     <tbody>
                                         <tr v-for="txn in transactions" :key="txn.id" class="border-b border-line last:border-0">
                                             <td class="py-2 pr-2">
-                                                <StatusBadge :tone="txn.type === 'refund' ? 'danger' : (txn.success ? 'sage' : 'warn')" size="sm">{{ txnTypeLabel(txn.type) }}</StatusBadge>
+                                                <StatusBadge :tone="txnTone(txn)" size="sm">{{ txnLabel(txn) }}</StatusBadge>
                                             </td>
                                             <td class="py-2 px-2 text-ink-700">
                                                 {{ txn.card_type || txn.driver }}<span v-if="txn.last_four" class="text-ink-500"> ····{{ txn.last_four }}</span>
@@ -455,10 +480,10 @@ const addressLines = (address: Address): string[] =>
                         </Section>
 
                         <!-- The delivery method chosen at checkout. -->
-                        <Section v-if="shippingOption" :title="t('orders.section_shipping')">
-                            <div class="flex items-center gap-3">
+                        <Section v-if="shippingOption" :title="shippingOption.pickup ? t('orders.section_pickup') : t('orders.section_shipping')">
+                            <div class="flex items-start gap-3">
                                 <div class="w-9 h-9 rounded-md bg-surface-2 border border-line grid place-items-center text-ink-700 shrink-0">
-                                    <Icon name="truck" cls="sm" />
+                                    <Icon :name="shippingOption.pickup ? 'mapPin' : 'truck'" cls="sm" />
                                 </div>
                                 <div class="min-w-0">
                                     <div class="text-[12.5px] text-ink-900 font-medium">{{ shippingOption.name }}</div>
@@ -491,7 +516,10 @@ const addressLines = (address: Address): string[] =>
                             <dl class="text-[12.5px] space-y-2">
                                 <div class="flex items-center justify-between gap-2">
                                     <dt class="text-ink-500">{{ t('orders.column_payment') }}</dt>
-                                    <dd><StatusBadge :tone="paymentTone(order.payment_status)" size="sm" dot>{{ order.payment_status_label }}</StatusBadge></dd>
+                                    <dd>
+                                        <StatusBadge :tone="paymentTone(order.payment_status)" size="sm" dot>{{ order.payment_status_label }}</StatusBadge>
+                                        <p v-if="order.payment_terms_note" class="m-0 mt-1 text-[12px] text-ink-500">{{ order.payment_terms_note }}</p>
+                                    </dd>
                                 </div>
                                 <div class="flex items-center justify-between gap-2">
                                     <dt class="text-ink-500">{{ t('orders.column_fulfilment') }}</dt>
@@ -523,18 +551,20 @@ const addressLines = (address: Address): string[] =>
                             </div>
                         </SideCard>
 
-                        <SideCard v-if="shippingAddress" :title="t('orders.side_shipping_address')">
+                        <SideCard v-if="pickupLocation" :title="t('orders.side_pickup_location')">
+                            <div class="text-[12.5px] text-ink-700">
+                                <div class="text-ink-900 font-medium">{{ pickupLocation.name }}</div>
+                                <div v-for="line in pickupLocation.lines" :key="line" class="text-ink-500">{{ line }}</div>
+                            </div>
+                        </SideCard>
+
+                        <SideCard v-if="shippingAddress" :title="delivers ? t('orders.side_shipping_address') : t('orders.side_customer_address')">
                             <template #actions>
                                 <button type="button" class="text-[11.5px] text-ink-500 hover:text-ink-900" @click="editingAddress = shippingAddress">
                                     {{ t('common.edit') }}
                                 </button>
                             </template>
-                            <address class="not-italic text-[12.5px] text-ink-700 leading-relaxed">
-                                <div v-for="(line, i) in addressLines(shippingAddress)" :key="i">{{ line }}</div>
-                                <div v-if="shippingAddress.contact_phone" class="mt-1.5 pt-1.5 border-t border-line">
-                                    <a :href="`tel:${shippingAddress.contact_phone}`" class="text-ink-500 hover:text-ink-900">{{ shippingAddress.contact_phone }}</a>
-                                </div>
-                            </address>
+                            <OrderAddressDetails :address="shippingAddress" show-instructions />
                         </SideCard>
 
                         <SideCard v-if="billingAddress" :title="t('orders.side_billing_address')">
@@ -543,12 +573,7 @@ const addressLines = (address: Address): string[] =>
                                     {{ t('common.edit') }}
                                 </button>
                             </template>
-                            <address class="not-italic text-[12.5px] text-ink-700 leading-relaxed">
-                                <div v-for="(line, i) in addressLines(billingAddress)" :key="i">{{ line }}</div>
-                                <div v-if="billingAddress.contact_phone" class="mt-1.5 pt-1.5 border-t border-line">
-                                    <a :href="`tel:${billingAddress.contact_phone}`" class="text-ink-500 hover:text-ink-900">{{ billingAddress.contact_phone }}</a>
-                                </div>
-                            </address>
+                            <OrderAddressDetails :address="billingAddress" />
                         </SideCard>
 
                         <SideCard :title="t('orders.side_tags')">
@@ -578,6 +603,10 @@ const addressLines = (address: Address): string[] =>
                             </div>
                         </SideCard>
 
+                        <SideCard v-if="order.notes" :title="t('orders.side_customer_notes')">
+                            <p class="m-0 text-[12.5px] text-ink-700 whitespace-pre-line">{{ order.notes }}</p>
+                        </SideCard>
+
                         <SideCard :title="t('orders.side_notes')">
                             <template #actions>
                                 <button type="button" class="text-[11.5px] text-ink-500 hover:text-ink-900" @click="editingNote = !editingNote">
@@ -585,7 +614,7 @@ const addressLines = (address: Address): string[] =>
                                 </button>
                             </template>
                             <template v-if="!editingNote">
-                                <p v-if="order.notes" class="m-0 text-[12.5px] text-ink-700 whitespace-pre-line">{{ order.notes }}</p>
+                                <p v-if="order.internal_notes" class="m-0 text-[12.5px] text-ink-700 whitespace-pre-line">{{ order.internal_notes }}</p>
                                 <p v-else class="m-0 text-[12.5px] text-ink-500 italic">{{ t('orders.no_notes') }}</p>
                             </template>
                             <div v-else>
@@ -629,6 +658,32 @@ const addressLines = (address: Address): string[] =>
                 <template #footer>
                     <Button variant="ghost" @click="closeDialog">{{ t('common.cancel') }}</Button>
                     <Button variant="primary" :disabled="captureForm.processing" @click="submitCapture">{{ t('orders.action_capture') }}</Button>
+                </template>
+            </Dialog>
+
+            <!-- Record payment -->
+            <Dialog :open="dialog === 'record_payment'" :title="t('orders.action_record_payment')" size="sm" @update:open="(v: boolean) => !v && closeDialog()">
+                <div class="space-y-3">
+                    <p class="m-0 text-[12.5px] text-ink-500">{{ t('orders.record_payment_outstanding', { amount: outstandingFormatted ?? '' }) }}</p>
+                    <div>
+                        <FieldLabel>{{ t('orders.record_payment_amount') }}</FieldLabel>
+                        <TextInput v-model="recordPaymentForm.amount" type="number" :invalid="!!recordPaymentForm.errors.amount" />
+                        <p v-if="recordPaymentForm.errors.amount" class="text-danger text-[11px] mt-1">{{ recordPaymentForm.errors.amount }}</p>
+                    </div>
+                    <div>
+                        <FieldLabel>{{ t('orders.record_payment_reference') }}</FieldLabel>
+                        <TextInput v-model="recordPaymentForm.reference" :invalid="!!recordPaymentForm.errors.reference" />
+                        <p v-if="recordPaymentForm.errors.reference" class="text-danger text-[11px] mt-1">{{ recordPaymentForm.errors.reference }}</p>
+                    </div>
+                    <div>
+                        <FieldLabel>{{ t('orders.record_payment_notes') }}</FieldLabel>
+                        <TextInput v-model="recordPaymentForm.notes" :invalid="!!recordPaymentForm.errors.notes" />
+                        <p v-if="recordPaymentForm.errors.notes" class="text-danger text-[11px] mt-1">{{ recordPaymentForm.errors.notes }}</p>
+                    </div>
+                </div>
+                <template #footer>
+                    <Button variant="ghost" @click="closeDialog">{{ t('common.cancel') }}</Button>
+                    <Button variant="primary" :disabled="recordPaymentForm.processing" @click="submitRecordPayment">{{ t('orders.action_record_payment') }}</Button>
                 </template>
             </Dialog>
 
@@ -724,6 +779,15 @@ const addressLines = (address: Address): string[] =>
                 :open="fulfilmentDialog === 'location'"
                 :fulfilment="activeFulfilment"
                 :locations="locations"
+                @update:open="(v: boolean) => !v && closeFulfilmentDialog()"
+            />
+            <ChangeMethodDialog
+                :open="fulfilmentDialog === 'method'"
+                :fulfilment="activeFulfilment"
+                :method="changingMethod"
+                :locations="locations"
+                :has-shipping-address="!!shippingAddress"
+                :countries="countries"
                 @update:open="(v: boolean) => !v && closeFulfilmentDialog()"
             />
             <FulfilmentConfirmDialog :action="pendingAction" @close="pendingAction = null" />

@@ -8,6 +8,7 @@ return [
         'available' => 'Available',
         'committed' => 'Committed',
         'reserved' => 'Reserved',
+        'incoming' => 'Sắp về',
         'recent_movements' => 'Recent movements',
         'no_movements' => 'No stock movements yet.',
     ],
@@ -55,18 +56,13 @@ return [
         'ean' => [
             'label' => 'Mã UPC/EAN',
         ],
-        'backorder' => [
-            'tooltip' => 'How many units you will accept orders for beyond stock on hand. Used only when Selling Policy allows backorders.',
-            'label' => 'Đặt trước',
+        'continue_selling' => [
+            'label' => 'Tiếp tục bán khi hết hàng',
+            'tooltip' => 'Khi bật, biến thể này có thể được đặt bất kể tồn kho. Khi tắt, khách hàng chỉ có thể mua số lượng còn sẵn.',
         ],
-        'selling_policy' => [
-            'label' => 'Chính sách bán hàng',
-            'tooltip' => 'Khi nào có thể mua biến thể này. „Còn hàng” chỉ bán khi còn đơn vị; „Còn hàng hoặc đặt trước” bán thêm cả hạn mức đặt trước; „Luôn luôn” bỏ qua hoàn toàn tồn kho.',
-            'options' => [
-                'always' => 'Luôn luôn',
-                'in_stock' => 'Còn hàng',
-                'in_stock_or_on_backorder' => 'Còn hàng hoặc đặt trước',
-            ],
+        'sell_against_incoming' => [
+            'label' => 'Bán theo hàng sắp về',
+            'tooltip' => 'Tính hàng sắp về là còn sẵn, để khách hàng có thể đặt những đơn vị bạn đang chờ nhận.',
         ],
         'unit_quantity' => [
             'label' => 'Số lượng đơn vị',
@@ -85,6 +81,11 @@ return [
         ],
         'shippable' => [
             'label' => 'Có thể vận chuyển',
+        ],
+        'fulfilment_methods' => [
+            'label' => 'Phương thức thực hiện đơn',
+            'helper_text' => 'Cách biến thể này được thực hiện. Chọn một phương thức vật lý như giao hàng hoặc nhận tại cửa hàng sẽ khiến nó có thể giao. Không chọn gì khi không có gì cần thực hiện, ví dụ tải xuống ngay.',
+            'unavailable' => ':methods hiện không khả dụng nên khách hàng không thể chọn. Bỏ chọn hoặc làm cho phương thức khả dụng trở lại.',
         ],
         'length_value' => [
             'label' => 'Chiều dài',

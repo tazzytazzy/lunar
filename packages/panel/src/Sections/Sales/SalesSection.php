@@ -13,9 +13,9 @@ use Lunar\Panel\Http\Controllers\Customers\CustomerAddressController;
 use Lunar\Panel\Http\Controllers\Customers\CustomerCreateController;
 use Lunar\Panel\Http\Controllers\Customers\CustomerEditController;
 use Lunar\Panel\Http\Controllers\Customers\CustomerIndexController;
-use Lunar\Panel\Http\Controllers\Customers\CustomerNotesController;
 use Lunar\Panel\Http\Controllers\Customers\CustomerUserController;
 use Lunar\Panel\Http\Controllers\Discounts\DiscountBulkController;
+use Lunar\Panel\Http\Controllers\Discounts\DiscountCouponController;
 use Lunar\Panel\Http\Controllers\Discounts\DiscountCreateController;
 use Lunar\Panel\Http\Controllers\Discounts\DiscountEditController;
 use Lunar\Panel\Http\Controllers\Discounts\DiscountIndexController;
@@ -161,6 +161,7 @@ class SalesSection extends Section
                 Route::get('/{order}', [OrderShowController::class, 'show'])->name('show');
                 Route::post('/{order}/capture', [OrderActionController::class, 'capture'])->name('capture');
                 Route::post('/{order}/refund', [OrderActionController::class, 'refund'])->name('refund');
+                Route::post('/{order}/payments', [OrderActionController::class, 'recordPayment'])->name('payments.store');
                 Route::post('/{order}/cancel', [OrderActionController::class, 'cancel'])->name('cancel');
                 Route::post('/{order}/close', [OrderActionController::class, 'close'])->name('close');
                 Route::post('/{order}/reopen', [OrderActionController::class, 'reopen'])->name('reopen');
@@ -183,6 +184,7 @@ class SalesSection extends Section
                     Route::post('/release', [OrderFulfilmentController::class, 'release'])->name('release');
                     Route::post('/cancel', [OrderFulfilmentController::class, 'cancel'])->name('cancel');
                     Route::put('/location', [OrderFulfilmentController::class, 'updateLocation'])->name('location.update');
+                    Route::put('/method', [OrderFulfilmentController::class, 'updateMethod'])->name('method.update');
                     Route::post('/trackings', [OrderFulfilmentController::class, 'storeTracking'])->name('trackings.store');
                     Route::delete('/trackings/{tracking}', [OrderFulfilmentController::class, 'destroyTracking'])->name('trackings.destroy');
                 });
@@ -195,7 +197,6 @@ class SalesSection extends Section
                 Route::get('/{customer}/edit', [CustomerEditController::class, 'edit'])->name('edit');
                 Route::put('/{customer}', [CustomerEditController::class, 'update'])->name('update');
                 Route::delete('/{customer}', [CustomerEditController::class, 'destroy'])->name('destroy');
-                Route::put('/{customer}/notes', [CustomerNotesController::class, 'update'])->name('notes.update');
 
                 Route::patch('/{customer}/draft', [EditDraftController::class, 'update'])->name('draft.update');
                 Route::delete('/{customer}/draft', [EditDraftController::class, 'destroy'])->name('draft.destroy');
@@ -224,6 +225,13 @@ class SalesSection extends Section
                 Route::get('/{discount}/edit', [DiscountEditController::class, 'edit'])->name('edit');
                 Route::put('/{discount}', [DiscountEditController::class, 'update'])->name('update');
                 Route::delete('/{discount}', [DiscountEditController::class, 'destroy'])->name('destroy');
+
+                Route::scopeBindings()->group(function (): void {
+                    Route::post('/{discount}/coupons', [DiscountCouponController::class, 'store'])->name('coupons.store');
+                    Route::post('/{discount}/coupons/generate', [DiscountCouponController::class, 'generate'])->name('coupons.generate');
+                    Route::get('/{discount}/coupons/export', [DiscountCouponController::class, 'export'])->name('coupons.export');
+                    Route::delete('/{discount}/coupons/{coupon}', [DiscountCouponController::class, 'destroy'])->name('coupons.destroy');
+                });
 
                 Route::patch('/{discount}/draft', [EditDraftController::class, 'update'])->name('draft.update');
                 Route::delete('/{discount}/draft', [EditDraftController::class, 'destroy'])->name('draft.destroy');

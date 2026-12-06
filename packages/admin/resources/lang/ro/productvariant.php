@@ -29,7 +29,7 @@ return [
             'title' => 'Stoc',
         ],
         'shipping' => [
-            'title' => 'Livrare',
+            'title' => 'Onorare',
         ],
     ],
     'form' => [
@@ -47,17 +47,6 @@ return [
         ],
         'stock' => [
             'label' => 'În stoc',
-        ],
-        'backorder' => [
-            'label' => 'La precomandă',
-        ],
-        'selling_policy' => [
-            'label' => 'Politică de vânzare',
-            'options' => [
-                'always' => 'Întotdeauna',
-                'in_stock' => 'În stoc',
-                'in_stock_or_on_backorder' => 'În stoc sau la precomandă',
-            ],
         ],
         'unit_quantity' => [
             'label' => 'Cantitate unitate',

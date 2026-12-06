@@ -71,6 +71,7 @@ return [
         'refund' => [
             'label' => 'Refund',
             'modal_heading' => 'Refund payment',
+            'notify' => 'Pošalji obavijest kupcu',
             'confirm' => [
                 'helper_text' => 'I confirm I want to refund this amount.',
             ],
@@ -88,6 +89,16 @@ return [
             'notification' => [
                 'success' => 'Capture successful.',
                 'error' => 'Capture failed.',
+            ],
+        ],
+        'record_payment' => [
+            'label' => 'Evidentiraj plaćanje',
+            'modal_heading' => 'Evidentiraj plaćanje primljeno nakon narudžbe',
+            'reference' => [
+                'label' => 'Referenca',
+            ],
+            'notification' => [
+                'success' => 'Plaćanje je evidentirano.',
             ],
         ],
         'place_on_hold' => [
@@ -205,6 +216,19 @@ return [
             ],
             'notification' => [
                 'success' => 'Stock adjusted.',
+            ],
+        ],
+        'set_incoming_stock' => [
+            'label' => 'Postavi dolaznu zalihu',
+            'modal_heading' => 'Postavi dolaznu zalihu',
+            'fields' => [
+                'incoming' => [
+                    'label' => 'Dolazno',
+                    'helper_text' => 'Jedinice koje zadana lokacija očekuje primiti. Zamjenjuje trenutačnu vrijednost.',
+                ],
+            ],
+            'notification' => [
+                'success' => 'Dolazna zaliha ažurirana.',
             ],
         ],
         'map_variants_to_options' => [

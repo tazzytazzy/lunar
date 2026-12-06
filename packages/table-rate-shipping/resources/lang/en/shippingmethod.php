@@ -45,8 +45,12 @@ return [
             'label' => 'Type',
             'options' => [
                 'ship-by' => 'Standard',
-                'collection' => 'Collection',
+                'pickup' => 'Pickup',
             ],
+        ],
+        'pickup_location' => [
+            'label' => 'Pickup location',
+            'helper_text' => 'Leave empty to use the default location.',
         ],
         'stock_available' => [
             'label' => 'Stock of all basket items must be available',
@@ -73,7 +77,7 @@ return [
             'label' => 'Type',
             'options' => [
                 'ship-by' => 'Standard',
-                'collection' => 'Collection',
+                'pickup' => 'Pickup',
             ],
         ],
     ],

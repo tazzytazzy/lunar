@@ -9,6 +9,7 @@ use Lunar\Core\Contracts\Actions\Channels\DeletesChannel;
 use Lunar\Core\Contracts\Actions\Channels\UpdatesChannel;
 use Lunar\Core\Exceptions\ChannelActionException;
 use Lunar\Core\Models\Channel;
+use Lunar\Panel\Forms\FormSlices;
 use Lunar\Panel\Http\Requests\Settings\ChannelRequest;
 
 class ChannelEditController
@@ -33,10 +34,10 @@ class ChannelEditController
         ]);
     }
 
-    public function update(ChannelRequest $request, Channel $channel, UpdatesChannel $updatesChannel): RedirectResponse
+    public function update(ChannelRequest $request, Channel $channel, UpdatesChannel $updatesChannel, FormSlices $formSlices): RedirectResponse
     {
         try {
-            $updatesChannel->execute($channel, $request->channelAttributes());
+            $formSlices->save($request->sliceInput(), fn () => $updatesChannel->execute($channel, $request->channelAttributes()));
         } catch (ChannelActionException) {
             return back()->with('error', __('panel::channels.default_unset_blocked'));
         }
@@ -49,9 +50,11 @@ class ChannelEditController
         try {
             $deletesChannel->execute($channel);
         } catch (ChannelActionException) {
-            return back()->with('error', $channel->default
-                ? __('panel::channels.delete_blocked_default')
-                : __('panel::channels.delete_blocked'));
+            return back()->with('error', match (true) {
+                $channel->default => __('panel::channels.delete_blocked_default'),
+                $channel->hasOrderHistory() => __('panel::channels.delete_blocked'),
+                default => __('panel::channels.delete_blocked_in_use'),
+            });
         }
 
         return redirect()->route('panel.settings.channels.index')->with('success', __('panel::channels.flash_deleted'));
