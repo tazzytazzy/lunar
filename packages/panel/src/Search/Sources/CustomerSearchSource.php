@@ -7,10 +7,13 @@ use Illuminate\Database\Eloquent\Model;
 use Lunar\Core\Models\Customer;
 use Lunar\Panel\Search\SearchSource;
 use Lunar\Panel\Sections\Sales\SalesSection;
+use Lunar\Panel\Support\CustomerUserIdentity;
 use Lunar\Panel\Support\Position;
 
 class CustomerSearchSource extends SearchSource
 {
+    public function __construct(protected CustomerUserIdentity $identity) {}
+
     public function key(): string
     {
         return 'customers';
@@ -39,7 +42,7 @@ class CustomerSearchSource extends SearchSource
     /** @return Builder<Customer> */
     public function query(): Builder
     {
-        return Customer::query()->with(['users:id,email']);
+        return Customer::query()->with(['users' => $this->identity->selectForDisplay(...)]);
     }
 
     public function applyTerm(Builder $query, string $token): void
@@ -51,7 +54,7 @@ class CustomerSearchSource extends SearchSource
             ->orWhere('company_name', 'like', $like)
             ->orWhere('tax_identifier', 'like', $like)
             ->orWhere('account_ref', 'like', $like)
-            ->orWhereHas('users', fn (Builder $query) => $query->where('email', 'like', $like));
+            ->orWhereHas('users', fn (Builder $query) => $this->identity->whereEmailLike($query, $like));
     }
 
     /** @param Customer $model */
@@ -64,7 +67,7 @@ class CustomerSearchSource extends SearchSource
             'label' => $name ?: (string) $model->company_name,
             'hint' => implode(' · ', array_filter([
                 $name !== '' ? $model->company_name : null,
-                $model->users->first()?->email,
+                $this->identity->email($model->users->first()),
             ])) ?: null,
             'url' => route('panel.customers.edit', $model),
         ];
