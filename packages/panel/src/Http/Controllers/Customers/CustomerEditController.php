@@ -19,6 +19,7 @@ use Lunar\Core\Models\Order;
 use Lunar\Panel\Contracts\DraftManager;
 use Lunar\Panel\Http\Requests\Customers\CustomerRequest;
 use Lunar\Panel\PanelManager;
+use Lunar\Panel\Support\CustomerUserIdentity;
 use Lunar\Panel\Support\TimelineActivity;
 use Spatie\Activitylog\Models\Activity;
 
@@ -36,7 +37,7 @@ class CustomerEditController
         '10y' => ['months' => 120, 'bucket' => 'year'],
     ];
 
-    public function edit(Request $request, Customer $customer, PanelManager $panel, DraftManager $drafts): Response
+    public function edit(Request $request, Customer $customer, PanelManager $panel, DraftManager $drafts, CustomerUserIdentity $identity): Response
     {
         $customer->load('customerGroups:id,name');
 
@@ -67,12 +68,12 @@ class CustomerEditController
         ]);
 
         $usersRelation = $customer->users();
-        $usersTable = $usersRelation->getRelated()->getTable();
+        $identity->selectForDisplay($usersRelation, includeName: true);
 
-        $users = $usersRelation->get(["{$usersTable}.id", "{$usersTable}.name", "{$usersTable}.email"])->map(fn ($user) => [
+        $users = $usersRelation->get()->map(fn ($user) => [
             'id' => $user->id,
             'name' => $user->name,
-            'email' => $user->email,
+            'email' => $identity->email($user),
             'unlink_url' => route('panel.customers.users.destroy', ['customer' => $customer, 'user' => $user->id]),
         ]);
 

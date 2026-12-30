@@ -13,6 +13,7 @@ use Lunar\Core\Models\CustomerGroup;
 use Lunar\Core\Models\Order;
 use Lunar\Panel\Http\Controllers\Concerns\ResolvesTableExtensions;
 use Lunar\Panel\Http\Controllers\Concerns\SearchesByWords;
+use Lunar\Panel\Support\CustomerUserIdentity;
 
 class CustomerIndexController
 {
@@ -25,7 +26,7 @@ class CustomerIndexController
     /** @var array<int, array{key: string, label: string, width?: string, align?: string}> */
     protected array $columns = [];
 
-    public function index(Request $request): Response
+    public function index(Request $request, CustomerUserIdentity $identity): Response
     {
         $this->columns = [
             ['key' => 'full_name', 'label' => __('panel::customers.column_customer'), 'width' => 'minmax(0,1.6fr)'],
@@ -63,21 +64,18 @@ class CustomerIndexController
                 'last_order_at' => $placedOrders()->select('placed_at')->latest('placed_at')->limit(1),
             ])
             ->with('customerGroups:id,name')
-            ->with(['users' => fn ($query) => $query->select(
-                $query->getModel()->qualifyColumn('id'),
-                $query->getModel()->qualifyColumn('email'),
-            )])
-            ->when($request->filled('q'), function ($query) use ($request, $resolver) {
+            ->with(['users' => $identity->selectForDisplay(...)])
+            ->when($request->filled('q'), function ($query) use ($request, $resolver, $identity) {
                 $term = $request->string('q')->value();
 
-                $query->where(function ($query) use ($term, $resolver) {
+                $query->where(function ($query) use ($term, $resolver, $identity) {
                     $query->where(fn ($query) => $this->whereEveryWord($query, $term, fn ($query, $like) => $query
                         ->where('first_name', 'like', $like)
                         ->orWhere('last_name', 'like', $like)
                         ->orWhere('company_name', 'like', $like)
                         ->orWhere('tax_identifier', 'like', $like)
                         ->orWhere('account_ref', 'like', $like)
-                        ->orWhereHas('users', fn ($query) => $query->where('email', 'like', $like))));
+                        ->orWhereHas('users', fn ($query) => $identity->whereEmailLike($query, $like))));
 
                     $resolver->applySearchQueries($query, $term);
                 });
@@ -93,7 +91,7 @@ class CustomerIndexController
             ->orderBy($sort, $direction)
             ->paginate(15)
             ->withQueryString()
-            ->through(function (Customer $customer) use ($resolver, $defaultCurrency) {
+            ->through(function (Customer $customer) use ($resolver, $defaultCurrency, $identity) {
                 $ordersCount = (int) $customer->getAttribute('placed_orders_count');
                 $spendMinor = (int) round((float) $customer->getAttribute('total_spend_minor'));
 
@@ -104,7 +102,7 @@ class CustomerIndexController
                     'last_name' => $customer->last_name,
                     'company_name' => $customer->company_name,
                     'account_ref' => $customer->account_ref,
-                    'email' => $customer->users->first()?->email,
+                    'email' => $identity->email($customer->users->first()),
                     'created_at' => $customer->created_at,
                     'orders_count' => $ordersCount,
                     'total_spend' => $ordersCount && $defaultCurrency

@@ -58,3 +58,27 @@ LUNAR_PANEL_SEARCH_SCOUT=true
 ```
 
 See the [Search](/guides/search) documentation for indexing models with Scout.
+
+## Storefront account email addresses
+
+The Customers list, the linked accounts on a customer detail page, and
+customer results in the command palette use `Lunar\Panel\Support\CustomerUserIdentity`.
+The default implementation reads the linked account's `email` column and, on
+the detail page, its `name` column.
+
+For a custom storefront account schema, bind a subclass in your application's
+service provider:
+
+```php
+$this->app->bind(
+    \Lunar\Panel\Support\CustomerUserIdentity::class,
+    \App\Support\StorefrontCustomerUserIdentity::class,
+);
+```
+
+Override `selectForDisplay()` to select the linked account key and eager-load
+any data used by `email()` or the account's name accessor. Override
+`whereEmailLike()` to match the same address in SQL, including any relationship
+constraints. Return `null` from `email()` when the account has no address to
+display. This binding covers reads. Linking a customer to a storefront account
+by email is handled by `Lunar\Core\Contracts\Actions\Customers\LinksCustomerUser`.
